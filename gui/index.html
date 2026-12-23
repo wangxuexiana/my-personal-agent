@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Agent</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/icons.js"></script>
+  <script defer src="/markdown.js"></script>
+  <script defer src="/purify.js"></script>
+  <script defer src="/app.js"></script>
+  <script defer src="/models.js"></script>
+</head>
+<body>
+  <div id="shade"></div>
+  <aside aria-label="侧栏">
+    <div class="brand"><img src="/mark.svg" alt="">Personal Agent
+      <button class="icon panel" title="收起侧栏" aria-label="收起侧栏"><i data-lucide="panel-left"></i></button>
+    </div>
+    <nav>
+      <button id="new" class="primary" data-idle><i data-lucide="square-pen"></i>新建对话<kbd>Ctrl I</kbd></button>
+      <button id="search"><i data-lucide="search"></i>搜索对话<kbd>Ctrl K</kbd></button>
+      <button id="memory"><i data-lucide="brain"></i>记忆与画像<span id="count" hidden></span></button>
+      <button id="tasks"><i data-lucide="calendar-clock"></i>任务与日程</button>
+    </nav>
+    <div class="caption">最近对话</div>
+    <div id="sessions"></div>
+    <footer><button id="project" data-idle><span class="tile"><i data-lucide="folder"></i></span><span id="projectName"></span><i data-lucide="chevrons-up-down"></i></button>
+      <button class="icon" id="settings" title="设置" aria-label="设置"><i data-lucide="settings"></i></button>
+    </footer>
+  </aside>
+  <main class="empty">
+    <header>
+      <button class="icon panel" title="展开侧栏" aria-label="展开侧栏"><i data-lucide="panel-left"></i></button>
+      <strong id="title">新对话</strong>
+      <button class="icon" id="more" aria-label="对话选项" title="对话选项" popovertarget="menu"><i data-lucide="ellipsis"></i></button>
+      <div popover id="menu">
+        <button id="rename" data-idle><i data-lucide="pencil"></i>重命名</button>
+        <button id="remove" class="danger" data-idle><i data-lucide="trash-2"></i>删除对话</button>
+      </div>
+      <button id="theme" class="icon" title="切换主题" aria-label="切换主题"></button>
+    </header>
+    <div id="scroll"><section id="messages" aria-label="对话内容"></section></div>
+    <div id="composer">
+      <div id="welcome">
+        <img src="/mark.svg" alt="">
+        <h1><span id="greeting">你好</span>，今天想聊点什么？</h1>
+      </div>
+      <div id="box">
+        <textarea rows="2" maxlength="32000" id="prompt" aria-label="输入消息" placeholder="给 Personal Agent 发送消息…" disabled></textarea>
+        <div class="bar">
+          <button class="icon" id="attach" title="插入文本文件内容" aria-label="插入文本文件内容"><i data-lucide="paperclip"></i></button>
+          <input type="file" id="file" accept=".txt,.md,.csv,.json,.log" hidden>
+          <button id="model" class="selector" data-idle title="选择模型" aria-haspopup="true" disabled><i data-lucide="layers"></i><span id="modelName">连接中</span><i data-lucide="chevron-down"></i></button>
+          <button id="reasoning" class="selector" data-idle title="选择推理强度" aria-haspopup="true" hidden><i data-lucide="brain"></i><span id="levelName"></span><i data-lucide="chevron-down"></i></button>
+          <button id="toolReview" class="selector" data-idle title="工具审查模式" aria-haspopup="true" disabled><i data-lucide="shield-check"></i><span id="reviewName">工具审查</span><i data-lucide="chevron-down"></i></button>
+          <div popover id="picker"></div>
+          <span id="limit" hidden></span>
+          <button id="send" class="icon primary" disabled aria-label="发送" title="发送"><i data-lucide="arrow-up"></i></button>
+        </div>
+      </div>
+      <div id="suggestions">
+        <button data-prompt="今天有哪些安排？" id="agenda"><i data-lucide="calendar-days"></i>今日日程</button>
+        <button data-prompt="帮我把下面的目标拆成具体的执行计划，列出优先顺序和第一步。&#10;"><i data-lucide="list-checks"></i>制定计划</button>
+        <button data-prompt="帮我整理下面的内容，提炼关键结论和待办事项。&#10;"><i data-lucide="notebook-text"></i>总结内容</button>
+        <button data-prompt="围绕下面这个主题，帮我想出三个不同的思路，比较各自的优缺点。&#10;"><i data-lucide="lightbulb"></i>头脑风暴</button>
+      </div>
+    </div>
+    <p id="hint">正在连接本机助手…</p>
+  </main>
+  <dialog id="modal" aria-labelledby="heading">
+    <div class="dialogHead"><h2 id="heading"></h2><button class="icon" aria-label="关闭" id="close"><i data-lucide="x"></i></button></div>
+    <div id="content"></div>
+  </dialog>
+  <div role="status" id="toast" hidden></div>
+</body>
+</html>

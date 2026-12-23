@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "classroom": {
+      "command": "node",
+      "args": ["server.ts"],
+      "cwd": "../examples/mcp"
+    }
+  }
+}
