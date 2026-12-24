@@ -5,8 +5,10 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

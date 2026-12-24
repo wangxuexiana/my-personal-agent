@@ -9,7 +9,6 @@
 | Git | 安装 [Git for Windows](https://git-scm.com/download/win)，用于下载和更新代码。 |
 | Node.js | 安装 [Node.js](https://nodejs.org/zh-cn/download) 24 或以上版本，安装包包含 npm。本项目直接运行 TypeScript。 |
 | 浏览器 | Windows 独立窗口使用 Edge 或 Chrome。 |
-| GitHub 权限 | 这是私有仓库。请先确认登录后能在浏览器打开 [项目主页](https://github.com/wangxuexiana/my-personal-agent)。 |
 | 聊天模型 | 到所选厂商的开发者平台创建 API Key，确认可用模型和计费方式。只检查界面时可以跳过。 |
 
 安装软件后重新打开 PowerShell，逐条执行以下命令。
@@ -24,7 +23,7 @@ npm.cmd --version
 
 ## 2. 下载项目并安装依赖
 
-在准备存放代码的文件夹里打开 PowerShell。首次克隆时，如果弹出 GitHub 登录窗口，请选择有仓库权限的账号。
+在准备存放代码的文件夹里打开 PowerShell。[项目仓库](https://github.com/wangxuexiana/my-personal-agent) 已公开，使用以下 HTTPS 地址下载无需登录。
 
 ```powershell
 git clone https://github.com/wangxuexiana/my-personal-agent.git
@@ -123,7 +122,7 @@ npm.cmd run start:feishu
 
 在助手终端输入 `/learn` 查看状态。确认数据可交给付费模型后，输入 `/learn chats 7` 可分析本项目最近 7 天已保存的聊天和机器人私聊中的本人发言。通过 `/candidates` 审核结果。此命令不额外拉取云端历史。
 
-批量读取云端历史、持续学习和每日综合回顾的范围各不相同。启用前请阅读 [多来源学习说明](../learning/README.md)。独立学习进程可以在关窗后继续运行，输入 `/learn off` 可停用。
+批量读取云端历史、持续学习和每日综合回顾的范围各不相同。启用前请阅读 [多来源学习说明](LEARNING.md)。独立学习进程可以在关窗后继续运行，输入 `/learn off` 可停用。
 
 ## 7. 可选，调整本地目录和检索
 
@@ -145,7 +144,7 @@ npm.cmd run gui
 
 | 现象 | 处理方法 |
 | --- | --- |
-| 克隆提示 Repository not found | 确认当前 GitHub 账号有私有仓库权限。使用 GitHub CLI 时可执行 `gh auth status` 核对账号。 |
+| 克隆提示 Repository not found | 打开 [项目主页](https://github.com/wangxuexiana/my-personal-agent)，核对仓库地址和网络连接。 |
 | PowerShell 阻止运行 npm.ps1 | 使用上文的 `npm.cmd` 或 `npx.cmd`，无需修改系统执行策略。 |
 | 双击后窗口没出现 | 在项目根目录运行 `npm.cmd run gui` 查看错误。检查 Edge 或 Chrome，也可以用 `npm.cmd run gui -- --serve` 并在本机浏览器打开终端打印的完整临时网址。请勿分享该地址。 |
 | 端口已占用或仍显示旧版 | 先保存草稿并等任务结束，关闭旧窗口，等待约 20 秒后重开。其他程序占用了默认端口时，可先执行 `$env:MY_AGENT_GUI_PORT = "41732"` 再启动。 |

@@ -1,0 +1,191 @@
+import { randomUUID } from "node:crypto";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { createRuntime } from "../app/runtime.ts";
+import { userText } from "../context/message-text.ts";
+import { memoryKinds, labels } from "../memory/memory-manager.ts";
+import { describeSchedule } from "../tasks/schedules.ts";
+import { automatic, workerRunning } from "../learning/worker-control.ts";
+import { reviewLabels, type Confirmation } from "../agent/tool-policy.ts";
+import { ChatModels } from "./models.ts";
+import type { RuntimeOptions } from "../app/contracts.ts";
+
+function visible(message: AgentMessage) {
+  if (message.role === "user") return { role: "user", text: userText(message) };
+  if (message.role === "toolResult") return { role: "tool", text: message.toolName, failed: message.isError };
+  if (message.role !== "assistant") return;
+  const text = message.content.filter(p => p.type === "text").map(p => p.text).join("");
+  const note = message.stopReason === "aborted" ? "已停止生成" :
+    message.stopReason === "error" ? "未能完成回复，请检查网络、模型配置或账户余额后重试。" : "";
+  if (text || note) return { role: "assistant", text, note };
+}
+
+export function createDesktopController(database: string, workspace: string, options: RuntimeOptions,
+  emit: (data: object) => void, connected: () => boolean) {
+  let models: ChatModels | undefined;
+  let pending: { id: string; request: Confirmation; resolve: (answer: boolean) => void } | undefined;
+  let partial = "", tool = "";
+  const runtime = createRuntime(database, {
+    ...options, workspace, confirmTool,
+    chatConnection: options.connection ? undefined : (store, id) => (models ??= new ChatModels(store)).connection(id),
+  });
+  const { sessions } = runtime;
+
+  async function confirmTool(request: Confirmation, signal?: AbortSignal) {
+    if (pending || signal?.aborted) return false;
+    const { resolve, promise } = Promise.withResolvers<boolean>();
+    pending = { id: randomUUID(), request, resolve };
+    const deny = () => resolve(false);
+    const timer = setTimeout(deny, 120_000);
+    signal?.addEventListener("abort", deny, { once: true });
+    emit({ approval: pending });
+    try { return await promise; }
+    finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", deny);
+      pending = undefined;
+      emit({ approval: null });
+    }
+  }
+
+  function snapshot() {
+    const { id, project, agent } = runtime.current;
+    const config = automatic(sessions);
+    const catalog = models?.view(id);
+    return {
+      id, project, sessions: sessions.listSessions(), busy: runtime.busy, partial, tool, catalog,
+      workspace, tools: agent.state.tools.map(({ name, label }) => ({ name, label })),
+      reviewMode: runtime.reviewMode, reviewLabels,
+      configured: catalog?.active.ready ?? !!options.connection,
+      model: agent.state.model.id, feishu: !!options.integrations?.some(i => i.name === "feishu"),
+      messages: sessions.getMessages(id).map(visible).filter(Boolean), approval: pending ?? null,
+      candidates: sessions.projectCandidates(project).length,
+      learning: !config?.enabled ? "已关闭" : workerRunning(config) ? "运行中" : "等待启动",
+      lastLearn: config?.last, learnOK: config?.ok,
+    };
+  }
+
+  function refresh() { if (connected()) emit({ state: snapshot() }); }
+  let waiting: Promise<void> | undefined;
+  function follow() {
+    if (!runtime.busy || waiting) return;
+    waiting = runtime.waitForIdle();
+    waiting.catch(() => emit({ notice: "本次执行失败，请检查模型配置后重试。" })).finally(() => {
+      waiting = undefined;
+      partial = tool = "";
+      refresh();
+    });
+  }
+  follow();
+  const unsubscribe = runtime.subscribe(message => {
+    if (message.type === "heartbeat" || message.type === "schedule_result") {
+      emit({ notice: message.text });
+      return;
+    }
+    if (message.sessionId !== runtime.current.id || message.type !== "agent") return;
+    const e = message.event;
+    if (e.type === "message_update" && e.assistantMessageEvent.type === "text_delta") {
+      partial += e.assistantMessageEvent.delta;
+      emit({ delta: e.assistantMessageEvent.delta });
+    } else if (e.type === "message_end") {
+      partial = "";
+      refresh();
+    } else if (e.type === "tool_execution_start" || e.type === "tool_execution_end") {
+      tool = e.type === "tool_execution_start" ? e.toolName : "";
+      emit({ tool });
+    }
+  });
+
+  async function action(input: Record<string, unknown>) {
+    const { id, project } = runtime.current;
+    if (input.action === "ping") return { ok: true };
+    if (input.action === "sync") { refresh(); return; }
+    if (input.id !== id) throw new Error("当前对话已切换，请核对后再试。");
+    const text = typeof input.text === "string" ? input.text.trim() : "";
+    if (runtime.busy && !["stop", "answer", "memory", "tasks"].includes(String(input.action))) {
+      throw new Error("请等待回复结束，或先停止生成。");
+    }
+    switch (input.action) {
+      case "tools.review":
+        if (input.from !== runtime.reviewMode) throw new Error("审查模式已改变，请重新选择。");
+        runtime.setReviewMode(input.mode, input.acknowledged === true);
+        break;
+      case "send":
+        if ((input.reviewMode !== undefined || runtime.reviewMode === "full") && input.reviewMode !== runtime.reviewMode)
+          throw new Error("审查模式已改变，请核对后重新发送。");
+        if (models) {
+          const catalog = models.view(id);
+          if (input.revision !== catalog.revision) throw new Error("模型设置已改变，请刷新窗口后再发送。");
+          if (!catalog.active.ready) throw new Error("请先配置模型密钥。");
+        }
+        if (!text || text.length > 32000) throw new Error("请发送 1 到 32000 个字符。");
+        runtime.dispatch({ type: "message.received", source: "terminal", sessionId: id, content: text });
+        break;
+      case "stop": runtime.interrupt(); break;
+      case "model.test":
+        if (!models) throw new Error("离线测试环境不支持模型设置。");
+        return models.test(id, input.revision);
+      case "model.save": case "model.select": case "model.delete": case "model.default":
+        if (!models) throw new Error("离线测试环境不支持模型设置。");
+        models.update(id, input);
+        if (input.action !== "model.default") runtime.switchSession(id);
+        refresh();
+        return models.view(id);
+      case "new": case "project": {
+        const fresh = input.action === "new" || !sessions.listSessions().some(s => s.project === text);
+        if (input.action === "new") runtime.newSession();
+        else runtime.switchProject(text);
+        if (fresh && models) {
+          models.initialize(runtime.current.id);
+          runtime.switchSession(runtime.current.id);
+        }
+        break;
+      }
+      case "switch":
+        if (!sessions.listSessions().some(s => s.id === input.target)) throw new Error("找不到这个对话。");
+        runtime.switchSession(Number(input.target));
+        break;
+      case "rename": sessions.renameSession(id, text); break;
+      case "delete": {
+        const config = automatic(sessions);
+        if (config?.enabled && config.id === id) throw new Error("这个对话正在接收自动学习结果，请保留它。");
+        await runtime.deleteSession(id);
+        break;
+      }
+      case "answer":
+        if (!pending || input.ticket !== pending.id) throw new Error("这次确认已结束。");
+        pending.resolve(input.allow === true);
+        return;
+      case "memory": return {
+        items: memoryKinds.flatMap(kind => sessions.memory.list(project, kind)
+          .map(m => ({ label: labels[kind], name: m.name, value: m.value }))),
+        candidates: sessions.projectCandidates(project).map(c => ({
+          id: c.id, label: labels[c.kind ?? "preference"], name: c.name, value: c.value, previous: c.previous,
+          quote: c.quote, evidence: sessions.learning.evidence(c.id),
+        })),
+      };
+      case "review": {
+        const item = sessions.projectCandidates(project).find(c => c.id === input.candidate);
+        if (!item || typeof input.accept !== "boolean") throw new Error("请重新查看待确认的记忆。");
+        sessions.review(item.session_id, item.id, input.accept);
+        break;
+      }
+      case "tasks": {
+        const latest = sessions.tasks.latestId(id);
+        return { plans: sessions.schedules.list().filter(s => s.project === project).map(describeSchedule),
+          todos: latest ? sessions.tasks.getTodos(latest) : [] };
+      }
+      default: throw new Error("无法识别此操作。");
+    }
+    follow();
+    refresh();
+  }
+
+  return {
+    runtime, snapshot, action,
+    close() {
+      pending?.resolve(false);
+      unsubscribe();
+      return runtime.close();
+    },
+  };
+}

@@ -7,14 +7,15 @@
     "node": ">=24"
   },
   "scripts": {
-    "gui": "node gui.ts",
-    "start": "node main.ts",
-    "start:feishu": "node main.ts --feishu",
+    "gui": "node src/desktop/main.ts",
+    "start": "node src/cli/main.ts",
+    "start:feishu": "node src/cli/main.ts --feishu",
+    "test": "node --test --test-concurrency=4 \"tests/**/*.test.ts\"",
     "login:feishu": "lark-cli auth login --scope calendar:calendar:read,calendar:calendar.event:read",
-    "test:feishu:calendar": "node integrations.test.ts --calendar",
-    "test:feishu:sync": "node calendar-sync.test.ts --live",
-    "test:feishu:e2e": "node feishu-e2e.test.ts",
-    "test:feishu": "node integrations.test.ts --live",
+    "test:feishu:calendar": "node tests/integrations/integrations.test.ts --calendar",
+    "test:feishu:sync": "node tests/integrations/calendar-sync.test.ts --live",
+    "test:feishu:e2e": "node tests/integrations/feishu-e2e.test.ts",
+    "test:feishu": "node tests/integrations/integrations.test.ts --live",
     "check": "tsc --noEmit"
   },
   "dependencies": {
