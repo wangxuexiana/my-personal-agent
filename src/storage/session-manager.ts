@@ -30,7 +30,7 @@ export class SessionManager {
   private readonly sharedPreferences: PreferenceStore;
 
   constructor(file: string) {
-    this.db = new DatabaseSync(file);
+    this.db = new DatabaseSync(file, { timeout:2000 });
     initializeSessionSchema(this.db);
     this.sharedPreferences = new PreferenceStore(this.db);
     this.memory = new MemoryManager(this.sharedPreferences, this.db, file);

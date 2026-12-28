@@ -1,3 +1,4 @@
+import { automatic } from "../learning/worker-control.ts";
 import { TaskScheduler } from "../tasks/task-scheduler.ts";
 import { closeEmbeddings } from "../memory/embedding-client.ts";
 import { BATCH_SIZE, createMemoryWorker, IDLE_MS } from "../memory/memory-worker.ts";
@@ -25,7 +26,9 @@ export function createRuntime(database: string, options: RuntimeOptions = {}) {
   const scheduler = new TaskScheduler(options.backgroundConcurrency);
   const sessions = new SessionManager(database);
   const review = createReviewMode(sessions.sync);
-  const worker = options.backgroundMemory ? createMemoryWorker(sessions) : undefined;
+  // 桌面开关接管后，同一数据库的终端和桌面都不再另外发起旧版 DeepSeek 请求。
+  const legacyMemory = () => !automatic(sessions)?.managed;
+  const worker = options.backgroundMemory ? createMemoryWorker(sessions, undefined, undefined, legacyMemory) : undefined;
   const listeners = new Set<(event: RuntimeEvent) => void>();
   let stopping = false;
   let closing: Promise<void> | undefined;
@@ -35,7 +38,7 @@ export function createRuntime(database: string, options: RuntimeOptions = {}) {
   }
 
   function checkMemory() {
-    if (!worker || closing || scheduler.inspect("memory").busy) return;
+    if (!worker || closing || scheduler.inspect("memory").busy || !legacyMemory()) return;
     // 没有待分析的消息时，不占用后台名额。
     if (sessions.nextBatch(Date.now(), BATCH_SIZE, IDLE_MS)) scheduler.submit("memory", "low", worker.wake);
   }

@@ -19,8 +19,9 @@ export async function feishuHistory(chat: string, days: number, signal: AbortSig
       const previous: Cursor | undefined = saved && JSON.parse(saved);
       const now = Date.now();
       // 分页中固定时间窗。完成后从上次结束前 5 分钟重叠读取，容忍索引延迟。
-      const range = previous?.token ? previous : {
-        start:previous ? previous.end - 300_000 : now - days * day, end:now, token:undefined,
+      const since = now - days * day;
+      const range = previous?.token && previous.end >= since ? previous : {
+        start:previous ? Math.max(since,previous.end - 300_000) : since, end:now, token:undefined,
       };
       const filter = { from_ids:[me], ...(chat === "p2p" ? {chat_type:"p2p"} : {chat_ids:[chat]}),
         time_range:{start_time:iso(range.start), end_time:iso(range.end)} };
@@ -49,7 +50,7 @@ export async function feishuHistory(chat: string, days: number, signal: AbortSig
         try { content = JSON.parse(item.body.content).text; } catch { throw new Error("飞书消息正文解析失败。"); }
         const timestamp = Number(item.create_time);
         if (!Number.isSafeInteger(timestamp) || typeof content !== "string") throw new Error("飞书消息字段不完整。");
-        if (timestamp < Math.floor(range.start / 1000) * 1000 || timestamp > range.end || content.trimStart().startsWith("/")) continue;
+        if (timestamp < Math.max(since, Math.floor(range.start / 1000) * 1000) || timestamp > range.end || content.trimStart().startsWith("/")) continue;
         events.push({ id, timestamp, actor:"self", type:"message", content });
       }
       // 飞书可能整页受限而 has_more 仍为真，不能用返回条数判断结束。

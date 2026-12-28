@@ -43,7 +43,7 @@ flowchart TD
 | --- | --- | --- |
 | URL、鉴权、静态资源和推送连接 | [桌面 HTTP 服务](../src/desktop/server.ts) | 只监听本机。校验来源、请求头和访问令牌后才把操作交给控制器。 |
 | 聊天、会话、审批和模型选择 | [桌面控制器](../src/desktop/controller.ts) | 校验会话编号、审查模式、设置版本和确认票据，避免过期页面执行操作。 |
-| 模型协议与密钥 | [模型请求](../src/models/connection.ts)、[自定义接口](../src/models/custom.ts)、[Windows 密钥保护](../src/desktop/windows-credentials.ts) | 模型协议层只接收取密钥的函数。桌面设置保留加密值，不把明文密钥返回页面。 |
+| 模型协议与密钥 | [模型请求](../src/models/connection.ts)、[自定义接口](../src/models/custom.ts)、[Windows 密钥保护](../src/models/windows-credentials.ts) | 模型协议层只接收取密钥的函数。桌面设置保留加密值，不把明文密钥返回页面。 |
 | 终端交互 | [命令路由](../src/cli/router.ts)、[命令分组](../src/cli/commands/) | 命令名不可重复。会修改会话状态的命令应声明空闲要求。审批仅接受本次编号。 |
 | 数据学习 | [自动学习](../src/learning/automatic.ts)、[数据集](../src/learning/dataset.ts) | 由启动入口传入外部数据读取方法。单独控制聊天学习与综合回顾，核对账号、作者和设置版本。 |
 | 存储和恢复 | [会话管理器](../src/storage/session-manager.ts)、[任务仓库](../src/storage/task-store.ts) | 使用同一 SQLite 连接协调需要一起生效的写入。保留原有数据库文件和表结构。 |
@@ -58,9 +58,11 @@ flowchart TD
 
 ### 记忆和用户画像
 
+[桌面记忆操作](../src/desktop/memory.ts) 在开启学习时绑定当前项目的审核会话和[已保存的模型](../src/models/saved.ts)。独立进程按绑定读取模型和密钥，提取和比对使用同一个连接。切换聊天模型只改变对话。后台发起请求前和提交进度时核对设置版本，关闭学习或更改授权目标会中止旧任务。桌面通过 SQLite 的版本变化刷新状态。
+
 [候选存储](../src/storage/candidate-store.ts) 管理待分析消息、证据和候选审核。确认前再次核对原记忆版本。候选变更、证据和对应的记忆写入在同一事务里完成。模型请求在数据库事务外执行。
 
-[记忆管理](../src/memory/memory-manager.ts) 负责记忆范围、重要性、归档和版本变更。[偏好存储](../src/storage/preference-store.ts) 与 [向量缓存](../src/storage/memory-vectors.ts) 分别处理共享偏好和检索数据。项目记忆按项目隔离，保存向量时核对原文，避免异步编码覆盖新内容。
+[记忆管理](../src/memory/memory-manager.ts) 负责记忆范围、重要性、归档和版本变更。[偏好存储](../src/storage/preference-store.ts) 与 [向量缓存](../src/storage/memory-vectors.ts) 分别处理共享偏好和检索数据。项目记忆按项目隔离，保存向量时核对原文，避免异步编码覆盖新内容。桌面编辑和删除时同时校验项目、记忆版本和原值。确认后来源保存在变更记录，编辑保留原始依据。[记忆上下文](../src/context/memory-provider.ts) 每次请求重新选取已保存的画像与相关记忆，待确认候选不进入对话。
 
 ### 工具授权
 
@@ -69,7 +71,7 @@ flowchart TD
 ## 如何扩展
 
 1. **新增终端命令**　在对应的 `src/cli/commands/` 模块使用 `commands.on` 或 `commands.idle` 注册。新分组在 `src/cli/main.ts` 接入，帮助文案放入 `src/cli/help.ts`。多入口共用的逻辑放到应用或业务模块。
-2. **新增模型厂商**　先看 [厂商预设](../src/desktop/providers.ts)。已有协议可以复用模型请求模块。新协议需要补充请求、推理参数、密钥目标地址和失败响应的测试。
+2. **新增模型厂商**　先看 [厂商预设](../src/models/providers.ts)。已有协议可以复用模型请求模块。新协议需要补充请求、推理参数、密钥目标地址和失败响应的测试。
 3. **新增外部数据源**　在 `src/integrations/` 实现 [LearningSource](../src/learning/learner.ts)。核对账号、作者、稳定事件编号和分页游标。先用模拟数据验证去重、关停和账号切换，再接入明确授权的业务范围。
 4. **修改数据库字段**　在负责该表的初始化模块补充旧库升级逻辑，并用临时数据库测试旧数据读取、失败回滚和重复启动。会话和记忆的初始化分别在 [session-schema.ts](../src/storage/session-schema.ts) 和 [memory-schema.ts](../src/storage/memory-schema.ts)。
 

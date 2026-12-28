@@ -17,7 +17,7 @@ npm.cmd ci
 npm.cmd run gui
 ```
 
-在输入框下方点 **选择厂商**，填入对应的 API Key，选好模型后点 **保存并使用**。下次直接双击项目里的 **启动助手.cmd**。只使用桌面对话时，可跳过 Python、飞书和后台学习配置。
+点左侧 **切换模型**，选厂商和模型，填入 API Key 并点 **保存并使用**。之后点击输入框下方的模型名即可切换，无需重复填密钥。下次直接双击项目里的 **启动助手.cmd**。只使用桌面对话时，可跳过 Python、飞书和后台学习配置。
 
 > 聊天记录默认保存在本机。使用云端模型时，提问、相关上下文、记忆和工具结果会发送给对应厂商，可能产生费用。请勿分享带登录凭据的本机临时网址。
 
@@ -27,7 +27,7 @@ npm.cmd run gui
 | --- | --- |
 | 切换对话 | 新建一个对话讨论出行，再从左侧回到原来的工作对话。不同对话可以使用不同模型和推理强度。 |
 | 连续追问 | 在同一对话里先说“我周末去上海”，再问“刚才说的是哪个城市？”长对话会逐步摘要，原文保留在本地。 |
-| 管理记忆 | 说“请记住，我喜欢先看结论再看细节”。在「记忆与画像」里查看已保存的内容和待审核候选。 |
+| 管理记忆 | 在「记忆与画像」里开启学习，核对 Agent 和飞书的来源，确认、修改或删除记忆。新对话会参考已确认的画像和相关偏好。 |
 | 处理文件 | 把文件放到 `workspace/`，再说“列出工作目录中的文件，先不要修改”。支持常见办公文档、网页和命令工具。 |
 | 接入飞书 | 授权后查询日历、消息或文档。机器人私聊与本地对话分别保存，可共同提取记忆候选。 |
 | 安排任务 | 管理待办、定时任务和子任务。工具调用的确认方式可在输入框下方调整。 |
@@ -41,7 +41,7 @@ npm.cmd run gui
 ```text
 my-personal-agent/
 ├── src/                         TypeScript 源码
-│   ├── desktop/                 桌面入口、HTTP 鉴权、界面操作与密钥保护
+│   ├── desktop/                 桌面入口、HTTP 鉴权、会话和记忆界面操作
 │   ├── cli/                     终端入口、命令路由和消息输出
 │   │   └── commands/            按会话、上下文、任务、学习等功能分组的命令
 │   ├── app/                     应用服务与生命周期
@@ -55,7 +55,7 @@ my-personal-agent/
 │   │   ├── chat-tools.ts        注册前台扩展工具
 │   │   └── contracts.ts         输入、事件和运行选项类型
 │   ├── agent/                   Pi Agent、子助手和工具审查策略
-│   ├── models/                  默认模型、自定义接口校验和模型请求
+│   ├── models/                  厂商预设、已保存的模型、密钥保护和模型请求
 │   ├── context/                 历史消息、上下文预算和长对话摘要
 │   ├── memory/                  长期记忆、候选分析、合并和检索
 │   ├── learning/                多来源学习、定时分析和后台进程
@@ -92,9 +92,10 @@ my-personal-agent/
 | 需求 | 先看这里 | 对应测试 |
 | --- | --- | --- |
 | 新增终端命令 | [命令路由](src/cli/router.ts) 和 [分组命令](src/cli/commands/) | [命令与审批](tests/cli/router.test.ts) |
-| 增加模型厂商 | [模型预设](src/desktop/providers.ts) 和 [模型选择界面](gui/models.js) | [桌面模型](tests/desktop/gui-models.test.ts) |
+| 增加模型厂商 | [模型预设](src/models/providers.ts) 和 [模型选择界面](gui/models.js) | [桌面模型](tests/desktop/gui-models.test.ts) |
 | 排查连续追问丢失上下文 | [历史消息](src/context/history-provider.ts) 和 [上下文预算](src/context/budget-manager.ts) | [对话历史](tests/context/conversation-history.test.ts) |
 | 新增文件或网页工具 | [工具实现](src/tools/)、[工具注册](src/app/chat-tools.ts) 和 [审查策略](src/agent/tool-policy.ts) | [工作工具](tests/tools/work-tools.test.ts) |
+| 管理画像和自动学习 | [记忆界面](gui/memory.js)、[桌面记忆操作](src/desktop/memory.ts) 和 [模型读取](src/models/saved.ts) | [桌面学习](tests/desktop/gui-memory.test.ts) |
 | 接入新的学习来源 | [学习接口](src/learning/learner.ts) 和 [飞书示例](src/integrations/feishu/learning.ts) | [多来源学习](tests/learning/learning.test.ts) |
 | 排查异常退出后的恢复 | [任务恢复存储](src/storage/task-recovery-store.ts) 和 [恢复决策](src/tasks/recovery.ts) | [中断恢复](tests/tasks/recovery.test.ts) |
 
@@ -104,7 +105,7 @@ my-personal-agent/
 
 - **本地数据** 默认保存在 `data/sessions.db`，包含会话、记忆和设置。Windows 使用当前登录账户加密保存桌面模型密钥。换电脑后请重新配置密钥。
 - **工具审查** 默认使用「自动审查」。可切换到「逐项确认」。仅在信任当前任务时使用「完全访问」，命令可以使用你的系统权限。详见 [工具使用指南](docs/TOOLS.md)。
-- **后台学习** 桌面模型选择只控制桌面对话。终端聊天和后台分析使用 `DEEPSEEK_API_KEY`。独立学习启用后，关闭窗口仍可继续运行。可在助手终端输入 `/learn` 检查，输入 `/learn off` 停止。
+- **后台学习** 在「记忆与画像」点「开启学习」，使用开启时选定的模型分析本项目近 30 天本机聊天和已保存的飞书机器人私聊中的本人发言。读取飞书云端私聊需要另外勾选。模型会收到筛选后的发言和比对所需的记忆，可能收费。每 30 分钟检查一次，关窗后继续。点「关闭学习」或在终端输入 `/learn off` 停止独立进程。详见[学习范围与费用](docs/LEARNING.md)。
 - **备份** Git 忽略 `data/`、`workspace/`、本机密钥配置及安装依赖。克隆仓库会得到一份空白助手。备份个人数据前请先停用独立学习并关闭助手，单独安全保存数据目录及工作文件。
 
 ## 开发与验证

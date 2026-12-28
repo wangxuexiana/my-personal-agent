@@ -14,7 +14,7 @@ export type MemoryStats = {
 
 export function isPinned(p: { name: string; pinned?: number | null }) {
   if (p.pinned != null) return p.pinned === 1;
-  return /^(姓名|名字|称呼|昵称|母语|回答语言|回复语言|沟通语言|语言偏好|回答风格|回复风格|讲解风格|讲解方式|讲解偏好|沟通偏好|技术背景|职业)$/.test(p.name);
+  return /^(姓名|名字|称呼|昵称|母语|回答语言|回复语言|沟通语言|语言偏好|回答风格|回复风格|回答偏好|回复偏好|讲解风格|讲解方式|讲解偏好|沟通偏好|技术背景|职业)$/.test(p.name);
 }
 
 // 按保存的时间推算当前层级，无需定时扫描，也不会删除原文。

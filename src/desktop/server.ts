@@ -7,7 +7,7 @@ import type { RuntimeOptions } from "../app/contracts.ts";
 import { createDesktopController } from "./controller.ts";
 
 const assets = new Map(Object.entries({
-  "/": "index.html", "/app.js": "app.js", "/models.js":"models.js", "/style.css": "style.css", "/mark.svg": "mark.svg",
+  "/": "index.html", "/app.js": "app.js", "/models.js":"models.js", "/memory.js":"memory.js", "/style.css": "style.css", "/mark.svg": "mark.svg",
   "/icons.js": "../node_modules/lucide/dist/umd/lucide.min.js",
   "/markdown.js": "../node_modules/marked/lib/marked.umd.js",
   "/purify.js": "../node_modules/dompurify/dist/purify.min.js",

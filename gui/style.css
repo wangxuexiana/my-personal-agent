@@ -98,20 +98,6 @@ textarea::placeholder,input::placeholder { color:var(--dim) }
 .modelOption strong { display:block; font-weight:550 }
 .modelOption small { display:block; margin-top:2px }
 .pickerLink { color:var(--purple); gap:8px }
-.vendorGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:16px 0 }
-.vendorGrid .modelOption { margin:0; border:1px solid var(--edge); min-height:70px; border-radius:12px }
-.vendorGrid .modelOption:hover { background:var(--soft); border-color:var(--purple) }
-.vendorGrid svg { color:var(--dim); width:16px }
-.vendorGrid .lucide-circle-check { color:var(--purple) }
-.advancedLink { font-size:13px; color:var(--dim); margin:9px 0 0; padding:8px 10px }
-.advancedLink svg { width:15px }
-.vendorForm { padding-bottom:8px }
-.vendorForm label { margin-top:18px }
-@media(max-width:450px) {
-  .vendorGrid { gap:7px }
-  .vendorGrid .modelOption { font-size:13px; gap:5px; padding:9px; min-height:62px }
-  .vendorGrid svg { width:14px }
-}
 .modelForm label { display:block; font-weight:550; margin:12px 0 0 }
 .modelForm + .actions { position:sticky; bottom:-24px; margin:12px -4px -24px; padding:12px 4px 18px; border-top:1px solid var(--edge); background:var(--bg) }
 @media(min-width:550px) {
@@ -220,3 +206,29 @@ summary { cursor:pointer; color:var(--purple); font-size:13px }
   #levelName { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
 }
 @media(prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }
+
+/* 记忆与画像 */
+dialog:has(.memoryList) { width:min(560px,94vw) }
+.memoryHeader,.memoryTools,.memoryTabs,.memoryList h3 { display:flex; align-items:center; gap:6px }
+.memoryHeader strong { flex:1; min-width:0; font-weight:600 }
+.learningBox { padding:12px 16px; background:var(--soft); border-radius:12px }
+.learningBox button,.memoryItem button { padding:6px 11px; font-size:13px }
+.learningBox:empty { display:none }
+#content .learningBox p { margin:1px 0 5px; color:var(--purple); font-size:13px }
+.learningBox small { display:block; margin:4px 0 }
+.learningBox label { display:flex; align-items:center; gap:6px; font-size:13px; margin-top:9px; cursor:pointer }
+#content .learningBox input { width:auto; accent-color:var(--solid); margin:0 }
+.memoryTabs { margin-top:12px; border-bottom:1px solid var(--edge) }
+.memoryTabs button { border-radius:0; color:var(--dim); border-bottom:2px solid transparent; padding:8px 14px }
+.memoryTabs [aria-pressed=true] { color:var(--purple); border-color:var(--purple); font-weight:600 }
+.memoryList h3 { justify-content:space-between }
+.memoryItem { padding:8px 0 12px; border-bottom:1px solid var(--edge) }
+.memoryItem:last-child { border-bottom:0 }
+.memoryItem .icon { width:28px; height:28px; padding:4px }
+.memoryItem .icon svg { width:15px; height:15px }
+.memoryItem .icon:last-child:hover { color:var(--danger) }
+#content .memoryItem p { margin:1px 0 5px; color:var(--fg) }
+#content .memoryItem details { margin-top:5px; font-size:13px }
+#content .memoryItem details p { color:var(--dim); margin-top:5px }
+#content .memoryEmpty { margin:22px 0; text-align:center }
+#content textarea { width:100%; resize:vertical; margin:12px 0 0; padding:10px 12px; border-radius:10px; border:1px solid var(--edge); background:var(--soft) }

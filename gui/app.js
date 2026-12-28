@@ -74,6 +74,7 @@ async function connect() {
             state.tool = event.tool;
             updateLive();
           } else if ("approval" in event) approval(event.approval);
+          else if (event.memoryChanged) activeDialog?.refreshMemory?.();
           else if (event.notice) toast(event.notice);
         }
       }
@@ -118,7 +119,7 @@ function controls() {
   $("#hint").textContent = !online ? "正在连接本机助手…" : !canSend ?
     "选择厂商并填写 API Key 即可开始对话" : busy ? "正在回复，可点击方块停止生成" :
     "提问和相关上下文将发送至 " + (state.catalog ? new URL(state.catalog.active.baseUrl).host : state.model) +
-    (state.learning === "运行中" ? " · 自动学习仍使用 DeepSeek" : " · 对话保存在本机");
+    (state.learning === "运行中" ? " · 自动学习运行中" : " · 对话保存在本机");
 }
 function resize() {
   promptBox.style.height = "auto";
@@ -280,6 +281,7 @@ function render(next) {
   const empty = !state.messages.length && !state.busy;
   $("main").classList.toggle("empty", empty);
   $("#title").textContent = title(current);
+  $("#switchModel").hidden = !state.catalog;
   renderModel(state);
   const reviewLabel = state.reviewLabels[state.reviewMode];
   $("#reviewName").textContent = reviewLabel;
@@ -432,7 +434,7 @@ function line(name, value) {
 $("#settings").onclick = () => {
   if (!state) return;
   dialog("settings", "设置");
-  if (state.catalog) content.append(button("管理模型与密钥", manageModels, "selected", "Settings2"));
+  if (state.catalog) modelSettings();
   content.append(line("当前模型", $("#modelName").textContent),
     line("推理强度", $("#levelName").textContent || "服务默认"),
     line("飞书工具", state.feishu ? "已加载" : "未加载"),
@@ -442,49 +444,9 @@ $("#settings").onclick = () => {
   for (const tool of state.tools) inventory.append(line(tool.label, tool.name));
   content.append(el("h3", "工作目录"), el("pre", state.workspace), inventory);
   if (state.lastLearn) content.append(line("最近学习", new Date(state.lastLearn).toLocaleString("zh-CN") + (state.learnOK ? "" : " · 未完成")));
-  content.append(el("p", "聊天模型会收到提问、上下文、相关记忆和工具结果。后台学习、飞书和定时任务沿用原来的 DeepSeek 配置。关闭窗口后，已开启的自动学习会继续运行。"),
+  content.append(el("p", "聊天模型会收到提问、上下文、相关记忆和工具结果。可在「记忆与画像」查看自动学习的模型与范围。关闭窗口后，已开启的独立学习仍会运行。"),
     el("h3", "外观"), actions(button("浅色", () => setTheme(false), "", "Sun"), button("深色", () => setTheme(true), "", "Moon")),
     el("h3", "快捷键"), line("发送消息", "Enter"), line("输入换行", "Shift + Enter"), line("新建对话", "Ctrl + I"), line("搜索对话", "Ctrl + K"));
-};
-$("#memory").onclick = async function memory() {
-  if (!state) return;
-  dialog("memory", "记忆与画像");
-  const panel = activeDialog;
-  content.append(el("p", "正在读取记忆…"));
-  const data = await run("memory");
-  if (panel !== activeDialog) return;
-  content.replaceChildren();
-  if (!data) return content.append(el("p", "读取失败，请重新打开。"));
-  const { candidates, items } = data;
-  const pending = button("待确认 " + candidates.length, () => show(true));
-  const saved = button("已保存 " + items.length, () => show(false));
-  const tabs = actions(pending, saved), list = el("div");
-  content.append(tabs, list);
-  function show(review) {
-    pending.classList.toggle("selected", review);
-    saved.classList.toggle("selected", !review);
-    list.replaceChildren();
-    const entries = review ? candidates : items;
-    if (!entries.length) list.append(el("p", review ? "当前项目没有待确认的记忆。" : "还没有保存的记忆。可以在聊天中说「请记住…」。"));
-    for (const m of entries) {
-      const item = el("section", "", "item");
-      item.append(el("small", m.label), el("h3", m.name), el("p", m.value));
-      if (review) {
-        if (m.previous) item.append(el("p", "原有内容 · " + m.previous));
-        if (m.evidence || m.quote) {
-          const info = el("details");
-          info.append(el("summary", "查看依据"), el("p", m.evidence), el("p", m.quote));
-          item.append(info);
-        }
-        const decide = async accept => {
-          if (await run("review", { candidate: m.id, accept }) && panel === activeDialog) await memory();
-        };
-        item.append(actions(button("忽略", () => decide(false)), button(m.previous ? "确认更新" : "确认保存", () => decide(true), "primary")));
-      }
-      list.append(item);
-    }
-  }
-  show(!!candidates.length);
 };
 $("#tasks").onclick = async () => {
   if (!state) return;

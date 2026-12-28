@@ -14,6 +14,7 @@ function renderModel({ catalog, model, busy }) {
   $("#modelName").textContent = p && !p.ready ? "选择厂商" : p?.name ?? model;
   $("#reasoning").hidden = !p?.ready || p.levels.length === 1;
   if (!p) return;
+  if (!p.ready && catalog.profiles.some(item => item.ready)) $("#modelName").textContent = "切换模型";
   $("#model").title = p.ready ? "选择模型 · " + p.modelId : "选择厂商并配置密钥";
   $("#levelName").textContent = p.levels.length === 1 ? "推理不可调" : "推理 · " + levelLabel(p, catalog.choice.level);
   if (busy) picker.hidePopover();
@@ -79,6 +80,7 @@ function openPicker(target) {
     reviewPicker();
   } else {
     if (!state?.catalog) return $("#settings").click();
+    if (target === $("#model") && !state.catalog.profiles.some(p => p.ready)) return manageModels();
     modelPicker(target);
   }
   picker.showPopover();
@@ -90,28 +92,30 @@ function openPicker(target) {
   picker.style.top = Math.max(8, above ? rect.top - height - 8 : Math.min(innerHeight - height - 8, rect.bottom + 8)) + "px";
   picker.querySelector(".selected")?.focus({ preventScroll:true });
 }
+function preferredLevel(p, choice, defaultChoice) {
+  if (p.key === choice.key) return choice.level;
+  return p.key === defaultChoice.key ? defaultChoice.level : p.levels[0];
+}
+
 function modelPicker(target) {
   const { profiles, choice, active, defaultChoice, revision } = state.catalog;
   const isModel = target === $("#model");
   picker.classList.toggle("compact", !isModel);
   picker.replaceChildren(el("small", isModel ? "当前对话模型" : "推理强度", "pickerTitle"));
-  const select = async (p, level) => {
+  const select = async (p, level = preferredLevel(p, choice, defaultChoice)) => {
     picker.hidePopover();
-    if (!p.ready) return editVendor(p);
     if (await modelAction("select", { key:p.key, level }, revision)) promptBox.focus();
   };
   if (isModel) {
-    if (!profiles.some(p => p.ready)) return chooseVendor();
     const list = el("div", "", "modelList");
     for (const p of profiles.filter(item => item.ready)) {
       const current = choice.key === p.key;
       let detail = p.vendorName || new URL(p.baseUrl).host;
       if (defaultChoice.key === p.key) detail += " · 新对话默认";
       list.append(option(p.name, detail, current,
-        () => select(p, current ? choice.level : defaultChoice.key === p.key ? defaultChoice.level : p.levels[0])));
+        () => select(p)));
     }
-    picker.append(list, button("添加厂商", chooseVendor, "pickerLink", "Plus"),
-      button("管理模型与密钥", manageModels, "pickerLink", "Settings2"));
+    picker.append(list, button("添加或修改 API Key", () => manageModels(), "pickerLink", "Plus"));
   } else {
     if (active.levels.length === 1) {
       picker.append(el("p", "未启用推理参数，可在模型配置中选择支持的方式。"));
@@ -120,7 +124,6 @@ function modelPicker(target) {
         () => select(active, level)));
       picker.append(el("p", "强度越高，通常耗时越长，费用也可能增加。"));
     }
-    picker.append(button("模型设置", manageModels, "pickerLink", "Settings2"));
   }
 }
 for (const target of [$("#model"), $("#reasoning"), $("#toolReview")]) {
@@ -134,35 +137,105 @@ for (const target of [$("#model"), $("#reasoning"), $("#toolReview")]) {
 }
 window.addEventListener("resize", () => picker.hidePopover());
 
-function manageModels() {
+$("#switchModel").onclick = () => manageModels();
+
+function manageModels(initialVendor) {
+  if (!state?.catalog || state.busy) return;
   picker.hidePopover();
-  dialog("models", "模型与密钥");
-  const panel = activeDialog;
+  dialog("models", "切换模型");
   const { profiles, active, choice, defaultChoice, revision } = state.catalog;
-  const defaults = profiles.find(p => p.key === defaultChoice.key);
-  content.append(button("添加厂商", chooseVendor, "pickerLink", "Plus"));
-  const shown = new Set();
-  for (const p of profiles.filter(p => p.ready)) {
-    if (p.builtin && shown.has(p.vendor)) continue;
-    shown.add(p.vendor);
-    const current = p.builtin ? active.vendor === p.vendor : active.key === p.key;
-    const detail = p.hasKey ? "密钥已加密" : p.env ? "使用环境变量" : "本机免密";
-    const row = option(p.vendorName || p.name, current ? active.name + " · " + detail : detail,
-      false, () => p.builtin ? editVendor(current ? active : p) : editModel(p));
-    row.append(icon("Pencil"));
-    content.append(row);
+  const groups = Map.groupBy(profiles, p => p.vendor || "custom");
+  const form = el("form", "", "modelForm");
+  form.autocomplete = "off";
+  function select(label, name) {
+    const wrap = el("label", label);
+    const node = el("select");
+    node.name = name;
+    wrap.append(node);
+    form.append(wrap);
+    return node;
   }
-  content.append(button("高级 · 自定义接口", () => editModel(), "advancedLink", "SlidersHorizontal"),
-    el("h3", "新对话默认设置"), el("p", defaults.name + " · " + levelLabel(defaults, defaultChoice.level)));
+  const vendor = select("厂商", "vendor");
+  for (const [id, items] of groups) {
+    const name = items[0].vendorName || "自定义接口";
+    vendor.add(new Option(name + (items[0].ready ? " · 已配置" : ""), id));
+  }
+  vendor.add(new Option("＋ 添加自定义接口", "new"));
+  vendor.value = groups.has(initialVendor) ? initialVendor : active.vendor || "custom";
+  const model = select("模型", "model");
+  const keyLabel = el("label", "API Key");
+  const secret = el("input");
+  secret.type = "password";
+  secret.name = "apiKey";
+  secret.autocomplete = "new-password";
+  secret.maxLength = 4096;
+  const hint = el("small");
+  keyLabel.append(secret, hint);
+  form.append(keyLabel);
+  const selected = () => profiles.find(p => p.key === model.value);
+  const edit = button("编辑接口", () => editModel(selected()));
+  const remove = button("移除密钥", () => {
+    const p = selected();
+    dialog("remove-key", "移除 " + p.vendorName + " 密钥？");
+    content.append(el("p", p.env ? "此厂商将恢复使用本机环境变量。" : "此厂商下的模型需要重新填写密钥才能使用，已有对话会保留。"),
+      actions(button("取消", () => manageModels(p.vendor)), button("确认移除", async () => {
+        if (await modelAction("save", { key:p.key, clearKey:true }, revision)) manageModels(p.vendor);
+      }, "destructive")));
+  }, "danger");
+  const save = button("切换", async () => {
+    const p = selected();
+    if (!p.ready && !secret.value.trim()) { secret.focus(); return toast("请填写 API Key。"); }
+    save.disabled = true;
+    const result = p.builtin && secret.value.trim()
+      ? await modelAction("save", { key:p.key, apiKey:secret.value, activate:true }, revision)
+      : await modelAction("select", { key:p.key, level:preferredLevel(p, choice, defaultChoice) }, revision);
+    save.disabled = false;
+    if (result) {
+      secret.value = "";
+      modal.close();
+    }
+  }, "primary");
+  function refresh() {
+    const p = selected();
+    edit.hidden = p.builtin;
+    remove.hidden = !p.builtin || !p.hasKey;
+    keyLabel.hidden = !p.builtin;
+    secret.required = !p.ready;
+    secret.placeholder = p.hasKey ? "已保存，留空继续使用" : p.env ? "留空使用环境变量" : "粘贴 " + p.vendorName + " 的 API Key";
+    hint.textContent = "仅用于 " + new URL(p.baseUrl).hostname + "，密钥在本机加密保存。";
+    save.textContent = p.ready && !secret.value.trim() ? "切换模型" : "保存并使用";
+  }
+  function changeVendor() {
+    secret.value = "";
+    if (vendor.value === "new") return editModel();
+    const items = groups.get(vendor.value);
+    model.replaceChildren(...items.map(p => new Option(p.name, p.key)));
+    if (items.some(p => p.key === active.key)) model.value = active.key;
+    refresh();
+  }
+  vendor.onchange = changeVendor;
+  model.onchange = refresh;
+  secret.oninput = refresh;
+  form.onsubmit = e => { e.preventDefault(); save.click(); };
+  content.append(form, actions(remove, edit, button("取消", closeDialog), save));
+  changeVendor();
+  (selected().ready ? model : secret).focus();
+}
+
+function modelSettings() {
+  const { active, choice, defaultChoice, revision } = state.catalog;
+  const panel = activeDialog;
+  const switchButton = button("切换模型", () => manageModels(), "selected", "Settings2");
+  switchButton.disabled = state.busy;
+  content.append(switchButton);
+  if (!active.ready) return;
+  const options = el("details");
+  options.append(el("summary", "更多模型选项"));
   if (choice.key !== defaultChoice.key || choice.level !== defaultChoice.level) {
-    const setDefault = button("将当前模型和强度设为默认", async () => {
-      if (await modelAction("default", {}, revision)) manageModels();
-    }, "selected");
-    setDefault.disabled = !active.ready;
-    content.append(setDefault);
+    options.append(button("新对话默认使用当前模型和强度", async () => {
+      if (await modelAction("default", {}, revision)) $("#settings").click();
+    }));
   }
-  content.append(el("h3", "测试 " + active.name),
-    el("p", "仅发送「Reply OK」和当前推理参数，不附带聊天记录。服务商可能收费。"));
   const test = button("测试连接", async () => {
     test.disabled = true;
     test.textContent = "正在测试…";
@@ -170,77 +243,9 @@ function manageModels() {
     if (panel !== activeDialog) return;
     test.textContent = result ? "连接成功" : "重新测试";
     test.disabled = false;
-  }, "primary");
-  test.disabled = !active.ready;
-  content.append(test);
-}
-
-function chooseVendor() {
-  picker.hidePopover();
-  dialog("vendors", "选择模型厂商");
-  const grid = el("div", "", "vendorGrid");
-  const groups = Map.groupBy(state.catalog.profiles.filter(p => p.builtin), p => p.vendor);
-  for (const [vendor, models] of groups) {
-    const p = models.find(m => m.key === state.catalog.active.key) ?? models[0];
-    const item = option(p.vendorName, p.ready ? "已配置" : models.length + " 个模型", false, () => editVendor(p));
-    item.dataset.vendor = vendor;
-    item.append(icon(p.ready ? "CircleCheck" : "ChevronRight"));
-    grid.append(item);
-  }
-  content.append(el("p", "每家厂商只需填写一次 API Key，之后就能在对话中切换它的模型。"), grid,
-    button("高级 · 自定义接口", () => editModel(), "advancedLink", "SlidersHorizontal"));
-}
-
-function editVendor(p) {
-  dialog("vendor", p.vendorName);
-  const { revision, profiles } = state.catalog;
-  const form = el("form", "", "modelForm vendorForm");
-  form.autocomplete = "off";
-  const keyLabel = el("label", "API Key");
-  const secret = el("input");
-  secret.type = "password";
-  secret.name = "apiKey";
-  secret.autocomplete = "new-password";
-  secret.maxLength = 4096;
-  secret.placeholder = p.hasKey ? "留空保留现有密钥" : p.env ? "留空使用本机环境变量" : "粘贴 " + p.vendorName + " 的 API Key";
-  keyLabel.append(secret);
-  const modelLabel = el("label", "使用模型");
-  const model = el("select");
-  model.name = "model";
-  for (const item of profiles.filter(m => m.vendor === p.vendor)) model.add(new Option(item.name, item.key));
-  model.value = p.key;
-  modelLabel.append(model);
-  const tips = {
-    dashscope:"请使用阿里云百炼北京地域的 API Key。",
-    bigmodel:"请使用智谱开放平台通用 API Key。",
-    "moonshotai-cn":"请使用月之暗面中国站 API Key。",
-    "minimax-cn":"请使用 MiniMax 中国站 API Key。",
-    google:"请使用 Google AI Studio 的 Gemini API Key。",
-    deepseek:"此处的密钥只用于桌面对话，后台学习仍使用原配置。",
-  };
-  if (tips[p.vendor]) form.append(el("p", tips[p.vendor]));
-  form.append(keyLabel, el("small", "密钥在本机加密保存，仅用于 " + new URL(p.baseUrl).hostname),
-    modelLabel, el("small", profiles.some(m => m.ready) ? "可以在输入框下方随时切换模型。" : "首次配置的模型也将用于新对话。"));
-  const save = button(p.ready ? "确认使用" : "保存并使用", async () => {
-    if (!secret.value.trim() && !p.ready) { secret.focus(); return toast("请填写 API Key。"); }
-    save.disabled = true;
-    const result = await modelAction("save", { key:model.value, apiKey:secret.value, activate:true }, revision);
-    save.disabled = false;
-    if (!result) return;
-    secret.value = "";
-    modal.close();
-  }, "primary");
-  form.onsubmit = e => { e.preventDefault(); save.click(); };
-  const bar = actions(button("换厂商", chooseVendor), save);
-  if (p.hasKey) bar.prepend(button("移除密钥", () => {
-    dialog("remove-key", "移除 " + p.vendorName + " 密钥？");
-    content.append(el("p", p.env ? "此厂商将恢复使用本机环境变量。" : "此厂商下的模型需要重新填写密钥才能使用，已有对话会保留。"),
-      actions(button("取消", () => editVendor(p)), button("确认移除", async () => {
-        if (await modelAction("save", { key:p.key, clearKey:true }, revision)) manageModels();
-      }, "destructive")));
-  }, "danger"));
-  content.append(form, bar);
-  (p.ready ? model : secret).focus();
+  });
+  options.append(test, el("small", "仅发送 Reply OK，不附带聊天记录，服务商可能收费。"));
+  content.append(options);
 }
 
 function editModel(p) {
@@ -313,11 +318,10 @@ function editModel(p) {
     save.disabled = false;
     if (result) {
       secret.value = "";
-      manageModels();
-      toast("已保存，可在下方测试连接。");
+      modal.close();
     }
   }, "primary");
-  const bar = actions(button("返回", manageModels), save);
+  const bar = actions(button("返回", () => manageModels()), save);
   if (p) bar.prepend(button("删除", () => {
     dialog("model-delete", "删除模型配置？");
     content.append(el("p", "删除「" + p.name + "」和对应密钥。使用它的对话将恢复为 DeepSeek Flash，聊天记录保留。"),

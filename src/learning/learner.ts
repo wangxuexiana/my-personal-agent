@@ -31,7 +31,7 @@ export function checkEvent(e: LearningEvent) {
 // 每页网络和模型调用完成后，才在同一个事务里保存候选、去重凭据和下一页位置。
 export async function learn(sessions: SessionManager, sessionId: number, source: LearningSource,
   signal: AbortSignal, options: { extract?: typeof analyze; judge?: typeof judgeRelation; maxPages?: number;
-    allowText?: (text:string)=>boolean } = {}) {
+    allowText?: (text:string)=>boolean; check?: () => void } = {}) {
   const project = sessions.projectOf(sessionId);
   const scope = digest("learning", project, source.name, source.account, source.scope);
   const store = sessions.learning;
@@ -42,6 +42,7 @@ export async function learn(sessions: SessionManager, sessionId: number, source:
     signal.throwIfAborted();
     const saved = sessions.sync.load(scope);
     const cursor: string | undefined = saved && JSON.parse(saved.state).cursor;
+    options.check?.();
     const page = await source.read(cursor, signal, seen);
     signal.throwIfAborted();
     const fresh = new Map<string, LearningEvent>();
@@ -60,6 +61,7 @@ export async function learn(sessions: SessionManager, sessionId: number, source:
     const plans = await planMemories(sessions, project, rows, timeout, options.extract, options.judge);
     timeout.throwIfAborted();
     sessions.sync.commit(scope, saved?.revision ?? 0, { cursor:page.cursor }, () => {
+      options.check?.();
       if (sessions.projectOf(sessionId) !== project || events.some(e => seen(e.id))) {
         throw new Error("已有其他学习任务处理这批记录，请重新运行。");
       }

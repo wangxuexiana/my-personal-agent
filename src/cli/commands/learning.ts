@@ -69,6 +69,7 @@ export function learningCommands(sessions: SessionManager, feishu: boolean, hist
       if(!scheduled || scheduled.id!==id) throw new Error("请切换到后台学习绑定会话。");
       if(target){
         if(args.length!==2 || !["on","off"].includes(target))throw new Error("用法：/learn business [on|off]");
+        if(scheduled.binding && target==="on") throw new Error("桌面自动学习仅限本人聊天，综合回顾需要单独启用终端后台模式。");
         if(!scheduled.enabled && target==="on")throw new Error("请先开启独立后台学习。");
         const {revision,...settings}=scheduled;
         setAutomatic(sessions,{...settings,business:target==="on"},revision);
@@ -86,8 +87,8 @@ export function learningCommands(sessions: SessionManager, feishu: boolean, hist
       if (scheduled) {
         const last = scheduled.last ? new Date(scheduled.last).toLocaleString("zh-CN") + (scheduled.ok ? " 成功" : " 未完成") : "尚未完成";
         const state = !scheduled.enabled ? "已停用" : workerRunning(scheduled) ? "运行中" : "已启用，进程未就绪";
-        console.log(`系统后台学习${state} · 会话 #${scheduled.id} · 终端及飞书本人私聊 · 最近一轮 ${last}`);
-        if (scheduled.enabled) console.log("退出终端后仍会调用 DeepSeek，/learn off 可停止。");
+        console.log(`系统后台学习${state} · 会话 #${scheduled.id} · ${scheduled.localOnly ? "本机聊天和机器人私聊" : "本机及飞书云端本人私聊"} · 最近一轮 ${last}`);
+        if (scheduled.enabled) console.log("退出终端后仍会调用 " + (scheduled.binding?.name ?? "DeepSeek") + "，/learn off 可停止。");
         if (scheduled.enabled && scheduled.business) console.log("每日综合分析已开启，包括飞书他人发言、文档、邮件等可见业务片段。/learn business 查看上次统计，/learn business off 单独关闭。" + (scheduled.businessOk===false?"上一轮未完成。":""));
       }
       for (const row of sessions.learning.stats(project)) {

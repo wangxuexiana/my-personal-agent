@@ -9,7 +9,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { collectBusiness } from "../integrations/feishu/business.ts";
 import { feishuHistory } from "../integrations/feishu/learning.ts";
 
-const file = join(dataDirectory(),"sessions.db");
+const file = process.argv[2] === "--watch" && process.argv[3] ? process.argv[3] : join(dataDirectory(),"sessions.db");
 if (!existsSync(file)) throw new Error("找不到原会话数据库。");
 const sessions = new SessionManager(file);
 async function run(revision:number) {
@@ -36,12 +36,13 @@ async function watch() {
     const state = automatic(sessions);
     if (!state?.enabled || state.pid !== process.pid) return;
     if (!sessions.listSessions().some(row=>row.id===state.id)) {
-      setAutomatic(sessions,{id:state.id,account:state.account,enabled:false,ok:false,last:Date.now()},state.revision);
+      const {revision,...config} = state;
+      setAutomatic(sessions,{...config,enabled:false,ok:false,last:Date.now(),failure:"绑定对话已删除，学习已停止"},revision);
       return;
     }
     const remaining = (state.last ?? 0) + interval - Date.now();
     if (remaining>0) {
-      await wait(Math.min(remaining,10_000));
+      await wait(Math.min(remaining,2_000));
       continue;
     }
     try { await run(state.revision); }
@@ -62,7 +63,7 @@ try {
     setAutomatic(sessions,{enabled:true,id,account:remote.account},current?.revision ?? 0);
     console.log("已绑定会话 #" + id);
   } else if (current?.enabled) {
-    if (!process.env.DEEPSEEK_API_KEY?.trim()) throw new Error("未配置模型。");
+    if (!current.binding && !process.env.DEEPSEEK_API_KEY?.trim()) throw new Error("未配置模型。");
     if (process.argv[2] === "--watch") await watch();
     else if (!workerRunning(current)) await run(current.revision);
   }

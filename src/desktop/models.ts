@@ -1,54 +1,10 @@
 import { normalizeContext, type ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { connectModel, type ModelConnection } from "../models/connection.ts";
-import { levels, local, modelFor, validate, type Profile } from "../models/custom.ts";
-import { protect } from "./windows-credentials.ts";
-import { presets } from "./providers.ts";
-import type { SyncStore } from "../storage/sync-store.ts";
+import { levels, local, validate } from "../models/custom.ts";
+import { protect } from "../models/windows-credentials.ts";
+import { presets } from "../models/providers.ts";
+import { SavedModels, scope, initial, environmentKey } from "../models/saved.ts";
 
-type SettingsStore = { sync: Pick<SyncStore, "load" | "commit"> };
-const scope = "gui:models:v1";
-const initial = { key: "deepseek-flash", level: "off" } as const;
-type Choice = { key: string; level: ModelThinkingLevel };
-type Settings = {
-  custom: Profile[]; sessions: Record<number, Choice>; defaultChoice: Choice; deepseekSecret?: string;
-  vendorKeys?: Record<string,string>;
-};
-
-function environmentKey(vendor:string) {
-  return vendor === "deepseek" ? process.env.DEEPSEEK_API_KEY?.trim() : undefined;
-}
-
-export class ChatModels {
-  private store: SettingsStore;
-  constructor(store: SettingsStore) { this.store = store; }
-
-  private load() {
-    const row = this.store.sync.load(scope);
-    const settings: Settings = row ? JSON.parse(row.state) : { custom:[], sessions:{}, defaultChoice:initial };
-    // 老版本只保存了一把 DeepSeek 密钥，沿用已加密的值。
-    if (settings.deepseekSecret) {
-      settings.vendorKeys = { deepseek:settings.deepseekSecret, ...settings.vendorKeys };
-      delete settings.deepseekSecret;
-    }
-    return { settings, revision:row?.revision ?? 0 };
-  }
-
-  view(id: number) {
-    const { settings:s, revision } = this.load();
-    const builtin = Array.from(presets.values(), ({ model, ...preset }) => {
-      const hasKey = !!s.vendorKeys?.[preset.vendor], env = !!environmentKey(preset.vendor);
-      return { ...preset, name:model.name, modelId:model.id, baseUrl:model.baseUrl,
-        builtin:true as const, hasKey, env, ready:hasKey || env };
-    });
-    const custom = s.custom.map(({ secret, ...p }) => ({
-      ...p, builtin:false as const, hasKey:!!secret, env:false, ready:!!secret || local(new URL(p.baseUrl)), levels:levels(p),
-    }));
-    const profiles = [...builtin, ...custom];
-    const choice = s.sessions[id] ?? initial;
-    const active = profiles.find(p => p.key === choice.key)!;
-    return { profiles, choice, active, defaultChoice:s.defaultChoice, revision };
-  }
-
+export class ChatModels extends SavedModels {
   update(id: number, input: Record<string, unknown>) {
     const { settings:s, revision } = this.load();
     if (input.revision !== revision) throw new Error("模型设置已变更，请重新打开设置。");
@@ -106,21 +62,6 @@ export class ChatModels {
     if (s.defaultChoice.key === initial.key && s.defaultChoice.level === initial.level) return;
     s.sessions[id] = s.defaultChoice;
     this.store.sync.commit(scope, revision, s, () => {});
-  }
-
-  connection(id: number): ModelConnection {
-    const { settings:s } = this.load();
-    const { key, level } = s.sessions[id] ?? initial;
-    const preset = presets.get(key);
-    const custom = s.custom.find(p => p.key === key);
-    if (!preset && !custom) throw new Error("找不到已选的模型。");
-    const model = preset?.model ?? modelFor(custom!);
-    const secret = preset ? s.vendorKeys?.[preset.vendor] : custom?.secret;
-    return connectModel(model, level, () => {
-      if (secret) return protect(secret, true);
-      if (preset) return environmentKey(preset.vendor);
-      return local(new URL(model.baseUrl)) ? "local" : undefined;
-    });
   }
 
   async test(id: number, revision: unknown) {

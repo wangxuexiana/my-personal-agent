@@ -140,6 +140,24 @@ export class MemoryManager {
       .run(project, kind, name, value, now, importance, mentions, now);
   }
 
+  // 版本和原值在同一事务内核对，避免旧窗口覆盖刚确认的候选或其他窗口的修改。
+  changeSaved(project: string, kind: MemoryKind, name: string, revision: number, previous: string, value: string | null) {
+    return this.atomic(() => {
+      const current = this.list(project, kind).find(m => m.name === name);
+      if (!current || current.value !== previous || this.revision(project, kind, name) !== revision)
+        throw new Error("这条记忆已经变化，请重新查看。");
+      if (value === null) return this.forget(project, kind, name);
+      if (scopedKind(kind, value) !== kind) throw new Error("这是跨项目共享的记忆，项目约定请单独保存在当前项目。");
+      if (value !== current.value) {
+        this.save(project, kind, name, value, {
+          source:"桌面手动修改", importance:current.importance, standing:false, reason:"用户在记忆与画像中修正",
+        });
+        if (memoryTier(current) === "归档") this.manage(project, kind, name, "archive");
+      }
+      return true;
+    });
+  }
+
   // 后台分析只增加已有原话的证据，不覆盖内容、分数或用户的手动归档。
   reinforce(project: string, kind: MemoryKind, name: string, value: string, mentions: number) {
     const change = "SET mentions=mentions+?, refreshed_at=? WHERE name=? AND value=? AND archived=0";

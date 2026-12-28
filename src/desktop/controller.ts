@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createRuntime } from "../app/runtime.ts";
 import { userText } from "../context/message-text.ts";
-import { memoryKinds, labels } from "../memory/memory-manager.ts";
+import { changeMemory, configureLearning, learningView, memoryView, checkLearningModel } from "./memory.ts";
 import { describeSchedule } from "../tasks/schedules.ts";
 import { automatic, workerRunning } from "../learning/worker-control.ts";
 import { reviewLabels, type Confirmation } from "../agent/tool-policy.ts";
@@ -59,12 +59,26 @@ export function createDesktopController(database: string, workspace: string, opt
       model: agent.state.model.id, feishu: !!options.integrations?.some(i => i.name === "feishu"),
       messages: sessions.getMessages(id).map(visible).filter(Boolean), approval: pending ?? null,
       candidates: sessions.projectCandidates(project).length,
-      learning: !config?.enabled ? "已关闭" : workerRunning(config) ? "运行中" : "等待启动",
+      learning: config?.enabled ? (workerRunning(config) ? "运行中" : "等待启动") :
+        options.backgroundMemory && !config?.managed ? "旧版本机学习中" : "已关闭",
       lastLearn: config?.last, learnOK: config?.ok,
     };
   }
 
   function refresh() { if (connected()) emit({ state: snapshot() }); }
+  // 独立学习进程通过 SQLite 提交结果。只在状态改变时更新打开的窗口。
+  let learningRevision = automatic(sessions)?.revision;
+  const monitor = setInterval(() => {
+    if (!connected()) return;
+    try {
+      const revision = automatic(sessions)?.revision;
+      if (revision === learningRevision) return;
+      refresh();
+      learningRevision = revision;
+      emit({ memoryChanged:true });
+    } catch { /* 独立进程可能正在写入，下次轮询再读取。 */ }
+  }, 2500);
+  monitor.unref();
   let waiting: Promise<void> | undefined;
   function follow() {
     if (!runtime.busy || waiting) return;
@@ -101,7 +115,8 @@ export function createDesktopController(database: string, workspace: string, opt
     if (input.action === "sync") { refresh(); return; }
     if (input.id !== id) throw new Error("当前对话已切换，请核对后再试。");
     const text = typeof input.text === "string" ? input.text.trim() : "";
-    if (runtime.busy && !["stop", "answer", "memory", "tasks"].includes(String(input.action))) {
+    if (runtime.busy && !(input.action === "learning.set" && input.enabled === false) &&
+        !["stop", "answer", "memory", "tasks"].includes(String(input.action))) {
       throw new Error("请等待回复结束，或先停止生成。");
     }
     switch (input.action) {
@@ -127,6 +142,10 @@ export function createDesktopController(database: string, workspace: string, opt
       case "model.save": case "model.select": case "model.delete": case "model.default":
         if (!models) throw new Error("离线测试环境不支持模型设置。");
         models.update(id, input);
+        if (input.action === "model.save" || input.action === "model.delete") {
+          const notice = checkLearningModel(sessions,models);
+          if (notice) emit({ notice });
+        }
         if (input.action !== "model.default") runtime.switchSession(id);
         refresh();
         return models.view(id);
@@ -155,14 +174,16 @@ export function createDesktopController(database: string, workspace: string, opt
         if (!pending || input.ticket !== pending.id) throw new Error("这次确认已结束。");
         pending.resolve(input.allow === true);
         return;
-      case "memory": return {
-        items: memoryKinds.flatMap(kind => sessions.memory.list(project, kind)
-          .map(m => ({ label: labels[kind], name: m.name, value: m.value }))),
-        candidates: sessions.projectCandidates(project).map(c => ({
-          id: c.id, label: labels[c.kind ?? "preference"], name: c.name, value: c.value, previous: c.previous,
-          quote: c.quote, evidence: sessions.learning.evidence(c.id),
-        })),
-      };
+      case "memory":
+        return { ...memoryView(sessions,project), learning:learningView(sessions,!!options.backgroundMemory) };
+      case "memory.edit": case "memory.delete":
+        changeMemory(sessions,project,input);
+        break;
+      case "learning.set":
+        await configureLearning(sessions,database,models,id,input,() => runtime.current.id);
+        learningRevision = automatic(sessions)?.revision;
+        emit({ memoryChanged:true });
+        break;
       case "review": {
         const item = sessions.projectCandidates(project).find(c => c.id === input.candidate);
         if (!item || typeof input.accept !== "boolean") throw new Error("请重新查看待确认的记忆。");
@@ -183,6 +204,7 @@ export function createDesktopController(database: string, workspace: string, opt
   return {
     runtime, snapshot, action,
     close() {
+      clearInterval(monitor);
       pending?.resolve(false);
       unsubscribe();
       return runtime.close();
