@@ -1,5 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { EventSource } from "../automation/sources/index.ts";
+import type { SyncStore } from "../storage/sync-store.ts";
 
 // 只读请求由 Connector 构造，身份在创建客户端时固定。
 export interface AuthenticatedClient<Query = string> {
@@ -11,6 +12,7 @@ export interface AuthenticatedClient<Query = string> {
 export interface Integration {
   name: string;
   tools: readonly AgentTool<any>[];
+  projectTools?(project:string, store:SyncStore): readonly AgentTool<any>[];
   eventSources?(project: string): readonly EventSource[];
 }
 
@@ -41,5 +43,11 @@ export function registerIntegrations(plugins: readonly Integration[]) {
       }
     }
   }
-  return { tools, startSources };
+  function projectTools(project:string, store:SyncStore) {
+    return plugins.flatMap(plugin=>(plugin.projectTools?.(project,store)??[]).map(tool=>{
+      if(!tool.name.startsWith(plugin.name+"_")) throw new Error("工具名需要应用前缀："+tool.name);
+      return tool;
+    }));
+  }
+  return { tools, startSources, projectTools };
 }

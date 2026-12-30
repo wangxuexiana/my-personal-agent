@@ -22,11 +22,58 @@ function period(start: string, end: string) {
   return { start_time: { timestamp: String(a), timezone: DEFAULT_ZONE }, end_time: { timestamp: String(b), timezone: DEFAULT_ZONE } };
 }
 
-export function feishuActions(request = cli) {
-  const api = (signal: AbortSignal, method: string, path: string, data?: object, params?: object) =>
+function feishuApi(request:typeof cli) {
+  return (signal: AbortSignal, method: string, path: string, data?: object, params?: object) =>
     request("user", ["api", method, "/open-apis/" + path, ...(params ? ["--params", JSON.stringify(params)] : []),
       ...(data ? [method === "GET" ? "--params" : "--data", "-"] : [])], signal, data);
+}
 
+// 前台搜索和工作简报共用相同的身份、群范围与原文核验。
+export function feishuSearch(request=cli) {
+  const api=feishuApi(request);
+  async function messages({query,scope,chatId}:{query:string;scope:string;chatId?:string},signal:AbortSignal) {
+    const me = (await api(signal, "GET", "authen/v1/user_info"))?.open_id;
+    if (!me) throw new Error("无法核对飞书身份。");
+    const search = await api(signal, "POST", "im/v1/messages/search",
+      { query, filter: { chat_type: scope, from_types: ["user"], ...(chatId && { chat_ids: [chatId] }) } }, { page_size: 10 });
+    const hits = new Map<string, any>();
+    for (const { meta_data: meta } of search.items ?? []) {
+      if (meta?.from_id && meta.chat_id && meta.is_p2p_chat === (scope === "p2p") && (!chatId || meta.chat_id === chatId)
+        && /^om_[\w-]+$/.test(meta.message_id)) hits.set(meta.message_id, meta);
+    }
+    if (!hits.size) return { messages: [], more: !!search.has_more };
+    const result = await api(signal, "GET", "im/v1/messages/mget", { message_ids: [...hits.keys()] });
+    const messages = [];
+    for (const item of result.items ?? []) {
+      const m = hits.get(item.message_id);
+      if (!m || item.deleted || m.chat_id !== item.chat_id || item.sender?.sender_type !== "user" ||
+        item.sender.id !== m.from_id || !["text", "post"].includes(item.msg_type)) continue;
+      const body = JSON.parse(item.body.content);
+      const text = item.msg_type === "text" ? body.text :
+        (body.content ?? []).flat().filter((p: { tag: string }) => p.tag === "text").map((p: { text: string }) => p.text).join(" ");
+      if (typeof text === "string" && text) messages.push({ messageId: String(item.message_id), chatId: String(item.chat_id), author: m.from_id === me ? "本人" : String(m.from_id),
+        time: DateTime.fromMillis(Number(item.create_time), { zone: DEFAULT_ZONE }).toISO(), text: String(text).slice(0, 700) });
+    }
+    return { messages, more: !!search.has_more };
+  }
+  async function documents({query}:{query:string},signal:AbortSignal) {
+    const data = await api(signal, "POST", "search/v2/doc_wiki/search", { query, doc_filter: {}, wiki_filter: {}, page_size: 10 });
+    const results = [];
+    for (const row of data.results ?? []) {
+      const meta = row.result_meta;
+      if (!meta?.token) continue;
+      const node = row.entity_type === "WIKI" ? (await api(signal, "GET", "wiki/v2/spaces/get_node", { token: meta.token }))?.node : undefined;
+      results.push({ title: node?.title ?? meta.title ?? row.title, type: node?.obj_type ?? meta.doc_types,
+        documentId: node?.obj_token ?? meta.token, url: meta.url });
+    }
+    return results;
+  }
+  return {messages,documents};
+}
+
+export function feishuActions(request = cli) {
+  const api=feishuApi(request);
+  const search=feishuSearch(request);
   async function calendar(signal: AbortSignal) {
     const result = await request("user", ["calendar", "calendars", "primary"], signal);
     const id = result?.calendars?.[0]?.calendar?.calendar_id;
@@ -43,44 +90,9 @@ export function feishuActions(request = cli) {
   return [
     action("feishu_search_messages", "查询飞书消息", "按关键词搜索本人可见的群聊或私聊，返回最多 10 条文本，标明作者。", obj({
       query: keyword, scope: oneOf(["group", "p2p"]), chatId: opt(str({ pattern: "^oc_[a-zA-Z0-9_-]+$" })),
-    }), async ({ query, scope, chatId }, signal) => {
-      const me = (await api(signal, "GET", "authen/v1/user_info"))?.open_id;
-      if (!me) throw new Error("无法核对飞书身份。");
-      const search = await api(signal, "POST", "im/v1/messages/search",
-        { query, filter: { chat_type: scope, from_types: ["user"], ...(chatId && { chat_ids: [chatId] }) } }, { page_size: 10 });
-      const hits = new Map<string, any>();
-      for (const { meta_data: meta } of search.items ?? []) {
-        if (meta?.from_id && meta.chat_id && meta.is_p2p_chat === (scope === "p2p") && (!chatId || meta.chat_id === chatId)
-          && /^om_[\w-]+$/.test(meta.message_id)) hits.set(meta.message_id, meta);
-      }
-      if (!hits.size) return { messages: [], more: !!search.has_more };
-      const result = await api(signal, "GET", "im/v1/messages/mget", { message_ids: [...hits.keys()] });
-      const messages = [];
-      for (const item of result.items ?? []) {
-        const m = hits.get(item.message_id);
-        if (!m || item.deleted || m.chat_id !== item.chat_id || item.sender?.sender_type !== "user" ||
-          item.sender.id !== m.from_id || !["text", "post"].includes(item.msg_type)) continue;
-        const body = JSON.parse(item.body.content);
-        const text = item.msg_type === "text" ? body.text :
-          (body.content ?? []).flat().filter((p: { tag: string }) => p.tag === "text").map((p: { text: string }) => p.text).join(" ");
-        if (typeof text === "string" && text) messages.push({ chatId: item.chat_id, author: m.from_id === me ? "本人" : m.from_id,
-          time: DateTime.fromMillis(Number(item.create_time), { zone: DEFAULT_ZONE }).toISO(), text: text.slice(0, 700) });
-      }
-      return { messages, more: !!search.has_more };
-    }),
+    }), search.messages),
     action("feishu_search_docs", "搜索飞书文档", "按关键词查本人可见的飞书文档及知识库条目。", obj({ query: keyword }),
-      async ({ query }, signal) => {
-        const data = await api(signal, "POST", "search/v2/doc_wiki/search", { query, doc_filter: {}, wiki_filter: {}, page_size: 10 });
-        const results = [];
-        for (const row of data.results ?? []) {
-          const meta = row.result_meta;
-          if (!meta?.token) continue;
-          const node = row.entity_type === "WIKI" ? (await api(signal, "GET", "wiki/v2/spaces/get_node", { token: meta.token }))?.node : undefined;
-          results.push({ title: node?.title ?? meta.title ?? row.title, type: node?.obj_type ?? meta.doc_types,
-            documentId: node?.obj_token ?? meta.token, url: meta.url });
-        }
-        return results;
-      }),
+      search.documents),
     action("feishu_read_doc", "读取飞书文档", "读取 DOCX 云文档正文和修订号，按 nextOffset 继续。",
       obj({ documentId, offset: opt(int({ minimum: 0 })) }), async ({ documentId, offset }, signal) => {
         const path = "docx/v1/documents/" + encodeURIComponent(documentId);

@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Task } from "../storage/task-store.ts";
 
 // 清单只涉及本次执行。允许续接时维护它，但不能据此认定原任务是只读任务。
-const readOnly = new Set(["list_files", "search_history", "memory_history", "list_schedules", "read_skill"]);
+const readOnly = new Set(["list_files", "search_history", "search_project_history", "memory_history", "list_schedules", "read_skill"]);
 export const recoveryToolAllowed = (name: string) => readOnly.has(name) || name === "get_todos" || name === "update_todos";
 
 type Call = { id: string; name: string; args: object };

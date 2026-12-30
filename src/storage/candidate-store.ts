@@ -69,7 +69,7 @@ export class CandidateStore {
     return Number(row.id);
   }
 
-  finishBatch(batch: Batch, suggestions: (Suggestion & { timestamps: number[] })[]) {
+  finishBatch(batch: Batch, suggestions: (Suggestion & { timestamps: number[]; sourceIds?:number[] })[]) {
     // 只处理送给模型的这一批。等待模型时新来的消息留给下一批。
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -83,7 +83,7 @@ export class CandidateStore {
       }
       let count = 0, updated = 0;
       const project = this.projectOf(batch.sessionId);
-      for (const row of batch.rows) this.learning.recordChat(project, row.id, row.createdAt);
+      for (const row of batch.rows) this.learning.recordChat(project, row.id, row.createdAt,suggestions);
       const seen = new Set<string>();
       for (const item of suggestions) {
         const { name, value, quote, kind = "preference", mentions = 1 } = item;

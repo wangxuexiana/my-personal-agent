@@ -38,7 +38,7 @@ nav .primary { margin:4px 0 13px; height:43px }
 kbd,small,.caption,#hint,#limit { font:12px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif; color:var(--dim) }
 kbd { font-size:12px; color:inherit; opacity:.82 }
 .primary kbd { opacity:1 }
-#count { font-size:12px; font-weight:600; min-width:21px; text-align:center; border-radius:7px; color:var(--purple); background:var(--active); padding:2px 6px }
+#count,#unread { margin-left:auto; font-size:12px; font-weight:600; min-width:21px; text-align:center; border-radius:7px; color:var(--purple); background:var(--active); padding:2px 6px }
 .caption { padding:0 13px; margin:26px 0 10px }
 #sessions { min-height:0; flex:1; overflow:auto; padding-bottom:15px }
 .session { gap:10px; font-size:13.5px; text-align:left; overflow:hidden; overflow-wrap:anywhere }
@@ -156,6 +156,14 @@ h2 { font-size:18px; margin:0 }
 #content { padding:5px 26px 24px; overflow:auto; max-height:calc(85dvh - 70px); overflow-wrap:anywhere }
 #content p { margin:5px 0 14px; color:var(--dim); white-space:pre-wrap }
 #content h3 { margin:18px 0 6px; font-size:15px }
+#content .briefSection h3 { display:flex; gap:10px; align-items:center; color:var(--purple); font-size:14px; margin-top:20px }
+.briefSection h3::after { content:""; flex:1; height:1px; background:var(--edge) }
+.briefSection > div { padding:5px 0 }
+.briefSection a,.briefSection strong { color:var(--fg); font-weight:550; text-decoration:none }
+.briefSection a:hover { color:var(--purple); text-decoration:underline }
+.briefSection a::after { content:" ↗"; color:var(--purple) }
+.briefSection small { display:block; color:var(--dim); white-space:pre-wrap; margin-top:2px }
+#content .briefWarning { color:var(--danger); padding:8px 0 }
 #content input { display:block; width:100%; padding:10px 12px; border:1px solid var(--edge); background:var(--soft); border-radius:10px }
 .actions { gap:8px; margin-top:14px; flex-wrap:wrap }
 .actions:has(.primary,.destructive) { justify-content:end }
@@ -163,6 +171,14 @@ h2 { font-size:18px; margin:0 }
 .item,.row { border-bottom:1px solid var(--edge); padding:14px 0 }
 .item:last-child { border:none; padding-bottom:0 }
 #content .item h3 { margin:4px 0 }
+.personal { margin:14px 0; background:var(--soft); border-radius:12px; padding:12px 15px }
+.personal label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:7px 0 }
+#content .personal input { width:auto; max-width:65%; padding:5px 8px; background:var(--bg); accent-color:var(--solid) }
+.personal .actions { gap:4px; margin:5px 0 }
+.personal button { padding:6px 9px; font-size:13px }
+.personal summary { padding:5px 0 }
+.personal strong { color:var(--purple) }
+#toast { white-space:pre-wrap }
 summary { cursor:pointer; color:var(--purple); font-size:13px }
 .row { justify-content:space-between; gap:14px; padding:9px 0 }
 .row span:last-child { color:var(--dim); flex:none; max-width:63% }
@@ -208,7 +224,12 @@ summary { cursor:pointer; color:var(--purple); font-size:13px }
 @media(prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }
 
 /* 记忆与画像 */
-dialog:has(.memoryList) { width:min(560px,94vw) }
+dialog:has(.memoryList) { width:min(690px,94vw) }
+.memoryTabs { flex-wrap:wrap }
+.memoryItem details > small, #content label:has(select,input[type=date]) { display:block; margin-top:10px }
+#content label select { width:100%; margin:6px 0; border:1px solid var(--edge); background:var(--soft); color:inherit; padding:10px; border-radius:10px }
+.memoryItem .actions { margin:7px 0; gap:5px }
+.memoryItem textarea { width:100%; margin-top:10px }
 .memoryHeader,.memoryTools,.memoryTabs,.memoryList h3 { display:flex; align-items:center; gap:6px }
 .memoryHeader strong { flex:1; min-width:0; font-weight:600 }
 .learningBox { padding:12px 16px; background:var(--soft); border-radius:12px }

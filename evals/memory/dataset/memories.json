@@ -1,0 +1,44 @@
+[
+  {
+    "id": "M01",
+    "project": "商城系统",
+    "kind": "semantic",
+    "name": "订单服务测试端口",
+    "value": "订单服务测试环境端口为 8081。"
+  },
+  {
+    "id": "M02",
+    "project": "商城系统",
+    "kind": "semantic",
+    "name": "支付服务测试端口",
+    "value": "支付服务测试环境端口为 8082。"
+  },
+  {
+    "id": "M03",
+    "project": "商城系统",
+    "kind": "semantic",
+    "name": "订单服务生产端口",
+    "value": "订单服务生产环境端口为 9081。"
+  },
+  {
+    "id": "M04",
+    "project": "商城系统",
+    "kind": "semantic",
+    "name": "商品缓存",
+    "value": "使用 Redis 缓存商品信息。"
+  },
+  {
+    "id": "M05",
+    "project": "商城系统",
+    "kind": "semantic",
+    "name": "订单超时处理",
+    "value": "使用 RabbitMQ 处理订单超时。"
+  },
+  {
+    "id": "M06",
+    "project": "教育系统",
+    "kind": "semantic",
+    "name": "订单服务测试端口",
+    "value": "订单服务测试环境端口为 7081。"
+  }
+]

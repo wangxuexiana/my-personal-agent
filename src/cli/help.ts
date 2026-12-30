@@ -5,6 +5,7 @@ export function showHelp(runtime: Runtime, workspace: string, feishu: boolean) {
   const { sessions } = runtime;
   console.log("工作目录", workspace, " · /tools 查看已加载的工具。工具结果随会话保存，并交给聊天模型。");
   console.log("工具审查", reviewLabels[runtime.reviewMode], " · /review ask|auto|full 切换模式。");
+  console.log("/gitlab 查看项目绑定，/gitlab bind 仓库URL [分支] [飞书群ID] [主题]，/gitlab check 核对仓库，/gitlab brief 本地简报，/gitlab off 解绑。");
   if (feishu) console.log("[飞书] 可查机器人、消息、文档和日历，编辑文档或管理日程。确认前请核对目标和内容。");
   if (feishu) console.log("/calendar [on|check|off] 本项目日历监听，默认关闭。开启后在本机保存标题、时间和进度，变化可由 DeepSeek 判断。/calendar subscribe 或 unsubscribe 单独管理飞书端订阅。");
   if (feishu) console.log("/calendar context [on|off] 单独授权日程判断使用相关项目记忆、共享偏好和待办并提交给 DeepSeek，默认关闭。");

@@ -15,11 +15,11 @@ type Summarize = (prompt: string, source: string, signal: AbortSignal) => Promis
 
 // 给摘要和搜索提供可读原文。跳过思考块、用量、内部元数据和之前的搜索副本。
 export function readable(message: AgentMessage) {
-  if (message.role === "system" || (message.role === "toolResult" && message.toolName === "search_history")) return "";
+  if (message.role === "system" || (message.role === "toolResult" && ["search_history","search_project_history"].includes(message.toolName))) return "";
   if (typeof message.content === "string") return message.content;
   return message.content.map(part => {
     if (part.type === "text") return part.text;
-    if (part.type === "toolCall" && part.name !== "search_history") return part.name + " " + JSON.stringify(part.arguments);
+    if (part.type === "toolCall" && !["search_history","search_project_history"].includes(part.name)) return part.name + " " + JSON.stringify(part.arguments);
     return "";
   }).filter(Boolean).join("\n");
 }

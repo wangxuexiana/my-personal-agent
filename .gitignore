@@ -18,5 +18,6 @@ workspace/
 .gui-*
 mcp.json
 data/
+/evals/memory/results/
 .venv/
 __pycache__/

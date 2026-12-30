@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { day, digest } from "../learning/identity.ts";
+import type { Suggestion } from "./candidate-store.ts";
 export { day, digest };
 
 export type Evidence = { source: string; type: string; timestamp: number };
@@ -60,7 +61,7 @@ export class LearningStore {
       VALUES (?,?,?,?,?,?)`).run(project, event.source, key, event.type, event.timestamp, topic ?? null);
   }
 
-  recordChat(project: string, id: number, timestamp: number) {
+  recordChat(project: string, id: number, timestamp: number, plans: (Suggestion & {sourceIds?:number[]})[] = []) {
     const result = this.db.prepare(`INSERT INTO learning_seen(project,source,event_key,type,timestamp,message_id)
       SELECT ?, 'agent', CAST(m.id AS TEXT), 'message', m.created_at, m.id
       FROM messages m JOIN sessions s ON s.id=m.session_id
@@ -68,6 +69,10 @@ export class LearningStore {
       .run(project, id, timestamp, project);
     if (!result.changes) throw new Error("聊天记录已变化，请重新运行。");
     this.db.prepare("DELETE FROM memory_pending WHERE message_id=?").run(id);
+    // 资料、偏好和项目约定由长期记忆统一管理。即使候选后来被拒绝，也不能借每日回顾再次进入请求。
+    const excluded = plans.some(p=>p.kind!=="episodic" && p.sourceIds?.includes(id));
+    if (excluded) this.db.prepare("INSERT OR IGNORE INTO memory_daily_hidden VALUES(?)").run(id);
+    return !excluded;
   }
 
   // 行为信号仅保存主题指纹。同一主题被使用后清空关联，避免重复累加和拒绝后重新出现。

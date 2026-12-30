@@ -6,11 +6,12 @@ import { learn, type LearningSource } from "./learner.ts";
 import { chatHistory, inboxHistory } from "./sources.ts";
 import { lastBusiness, runBusiness } from "./business.ts";
 import { day } from "./identity.ts";
+import { containsCredentials } from "../memory/credentials.ts";
 import { automatic, setAutomatic } from "./worker-control.ts";
 export { automatic, setAutomatic } from "./worker-control.ts";
 
 export function safeForAnalysis(text:string) {
-  return !/(?:密码|口令|验证码|密钥|身份证|银行卡|手机号|收款码|微信号|家庭住址|私钥|access[_ -]?token|api[_ -]?key|password|secret|bearer\s|sk-[\w-]{10,}|https?:\/\/|[\w.+-]+@[\w.-]+\.\w+|\d{7,}|(?:\d{1,3}\.){3}\d{1,3}|-----BEGIN|^>|^引用|^转发|^\/)/im.test(text.trim());
+  return !containsCredentials(text) && !/(?:身份证|银行卡|手机号|收款码|微信号|家庭住址|https?:\/\/|[\w.+-]+@[\w.-]+\.\w+|\d{7,}|(?:\d{1,3}\.){3}\d{1,3}|^>|^引用|^转发|^\/)/im.test(text.trim());
 }
 
 export interface AutomaticSources {
@@ -45,7 +46,7 @@ export async function automaticPass(s:SessionManager, signal:AbortSignal,
     for (const source of sources) {
       check();
       const stats = await learn(s,id,source,signal,{
-        maxPages:20, check,
+        maxPages:20, check, lessons:true,
         judge:connection ? (comparison, abort) => judgeRelation(comparison, abort, connection) : undefined,
         allowText(text) {
           const allowed = safeForAnalysis(text);
@@ -59,7 +60,8 @@ export async function automaticPass(s:SessionManager, signal:AbortSignal,
             result.calls++;
             result.tokens+=tokens;
             result.estimatedUSD+=usd;
-          },connection);
+            check();
+          },connection,true);
           check();
           return response;
         }
@@ -83,6 +85,16 @@ export async function automaticPass(s:SessionManager, signal:AbortSignal,
         options.businessOk=false;
         throw error;
       }
+    }
+    check();
+    const batch=s.atomic(()=>{
+      check();
+      s.daily.refresh(project,safeForAnalysis);
+      return s.maintenance.run(project);
+    });
+    if (batch && connection) {
+      await s.maintenance.refine(project,batch,(input,abort)=>judgeRelation(input,abort,connection),
+        signal,check,safeForAnalysis);
     }
     check();
     setAutomatic(s,{id,account,...options,last:Date.now(),ok:true,failure:undefined,

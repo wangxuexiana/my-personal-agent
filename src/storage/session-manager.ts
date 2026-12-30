@@ -3,10 +3,16 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { ScheduleStore } from "../tasks/schedules.ts";
 import { TaskStore } from "./task-store.ts";
 import { HeartbeatStore } from "./heartbeat-store.ts";
+import { PersonalStore } from "./personal-store.ts";
+import { transaction } from "./transaction.ts";
+import { personalIntent } from "../automation/personal-intent.ts";
 import { SyncStore } from "./sync-store.ts";
 import { LearningStore } from "./learning-store.ts";
 import { StandingInstructions } from "../automation/standing-instructions.ts";
 import { MemoryManager } from "../memory/memory-manager.ts";
+import { DailyMemory } from "../memory/daily-memory.ts";
+import { Experiences } from "../memory/experience.ts";
+import { Maintenance } from "../memory/maintenance.ts";
 import { userText } from "../context/message-text.ts";
 import { initializeSessionSchema } from "./session-schema.ts";
 import { PreferenceStore, type Preference } from "./preference-store.ts";
@@ -22,7 +28,11 @@ export class SessionManager {
   readonly schedules: ScheduleStore;
   readonly tasks: TaskStore;
   readonly memory: MemoryManager;
+  readonly daily: DailyMemory;
+  readonly experiences: Experiences;
+  readonly maintenance: Maintenance;
   readonly heartbeat: HeartbeatStore;
+  readonly personal: PersonalStore;
   readonly sync: SyncStore;
   readonly learning: LearningStore;
   readonly instructions: StandingInstructions;
@@ -37,8 +47,12 @@ export class SessionManager {
     this.schedules = new ScheduleStore(this.db);
     this.tasks = new TaskStore(this.db, this.schedules);
     this.heartbeat = new HeartbeatStore(this.db);
+    this.personal = new PersonalStore(this.db);
     this.sync = new SyncStore(this.db);
     this.learning = new LearningStore(this.db);
+    this.daily = new DailyMemory(this.db);
+    this.experiences = new Experiences(this.db);
+    this.maintenance = new Maintenance(this.db,this.memory);
     this.instructions = new StandingInstructions(this.db);
     this.pendingMemory = new CandidateStore(this.db, this.memory, this.learning, id => this.projectOf(id));
   }
@@ -78,6 +92,8 @@ export class SessionManager {
 
   projectCandidates(project: string) { return this.pendingMemory.projectCandidates(project); }
 
+  atomic<T>(fn:()=>T) { return transaction(this.db,fn); }
+
   findTaskSession(key: string) {
     const row = this.db.prepare("SELECT id FROM sessions WHERE task_key = ?").get(key);
     return row ? Number(row.id) : undefined;
@@ -101,29 +117,46 @@ export class SessionManager {
     if (!this.db.prepare("DELETE FROM sessions WHERE id = ? AND task_key IS NULL").run(id).changes) throw new Error("找不到这个聊天会话。");
   }
 
+  // 本地回执也进入聊天历史。事务失败时，事项和消息一起回滚，恢复任务不会重复登记。
+  personalTurn(sessionId: number, taskId: number, input: string, now = Date.now()) {
+    const intent = personalIntent(input, now);
+    if (!intent) return;
+    return transaction(this.db, () => {
+      const reply = this.personal.respond(this.projectOf(sessionId), sessionId, intent, now);
+      if (!reply) return;
+      const messages: AgentMessage[] = [
+        { role: "user", content: input, timestamp: now },
+        { role: "assistant", content: [{ type: "text", text: reply }], timestamp: now,
+          api: "local", provider: "local", model: "personal", stopReason: "stop",
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } },
+      ];
+      for (const message of messages) this.writeMessage(sessionId, message, taskId);
+      this.tasks.finish(taskId, "completed");
+      return messages;
+    });
+  }
+
   appendMessage(sessionId: number, message: AgentMessage, taskId?: number) {
+    transaction(this.db, () => this.writeMessage(sessionId, message, taskId));
+  }
+
+  private writeMessage(sessionId: number, message: AgentMessage, taskId?: number) {
     // 系统提示词由当前配置和共享偏好生成，不把旧偏好复制进会话。
     if (message.role === "system") return;
     const now = Date.now();
     const title = message.role === "user" ? userText(message).trim().slice(0, 36) || null : null;
-    this.db.exec("BEGIN");
-    try {
-      const saved = this.db.prepare("INSERT INTO messages(session_id, role, message_json, created_at) VALUES (?, ?, ?, ?)")
-        .run(sessionId, message.role, JSON.stringify(message), now);
-      if (taskId !== undefined) this.tasks.checkpoint(taskId, Number(saved.lastInsertRowid));
-      // 和原消息一起提交，只登记编号，不复制正文，也不扫描升级前的旧对话。
-      if (message.role === "user") {
-        // Pi 也用 user 角色接收后台指令，只有聊天会话中的发言才参与偏好提取。
-        this.db.prepare(`INSERT INTO memory_pending(message_id)
-          SELECT ? FROM sessions WHERE id = ? AND task_key IS NULL`).run(saved.lastInsertRowid, sessionId);
-      }
-      this.db.prepare("UPDATE sessions SET title = COALESCE(title, ?), updated_at = ? WHERE id = ?")
-        .run(title, now, sessionId);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
+    const saved = this.db.prepare("INSERT INTO messages(session_id, role, message_json, created_at) VALUES (?, ?, ?, ?)")
+      .run(sessionId, message.role, JSON.stringify(message), now);
+    if (taskId !== undefined) this.tasks.checkpoint(taskId, Number(saved.lastInsertRowid));
+    // 和原消息一起提交，只登记编号，不复制正文，也不扫描升级前的旧对话。
+    if (message.role === "user") {
+      // Pi 也用 user 角色接收后台指令，只有聊天会话中的发言才参与偏好提取。
+      this.db.prepare(`INSERT INTO memory_pending(message_id)
+        SELECT ? FROM sessions WHERE id = ? AND task_key IS NULL`).run(saved.lastInsertRowid, sessionId);
     }
+    this.db.prepare("UPDATE sessions SET title = COALESCE(title, ?), updated_at = ? WHERE id = ?")
+      .run(title, now, sessionId);
   }
 
   getMessages(sessionId: number, after = 0): AgentMessage[] {
@@ -160,10 +193,17 @@ export class SessionManager {
     for (const row of rows) yield { id: Number(row.id), message: JSON.parse(String(row.message_json)) as AgentMessage };
   }
 
+  otherChats(session:number, range?:{from:number; until:number}) {
+    return this.db.prepare(`SELECT m.* FROM messages m JOIN sessions s ON s.id=m.session_id
+      WHERE s.project=? AND s.task_key IS NULL AND s.id<>? AND m.role IN ('user','assistant')
+      AND m.created_at>=? AND m.created_at<? ORDER BY m.id DESC`)
+      .iterate(this.projectOf(session),session,range?.from??0,range?.until??Number.MAX_SAFE_INTEGER);
+  }
+
   nextBatch(now: number, limit: number, idleMs: number) { return this.pendingMemory.nextBatch(now, limit, idleMs); }
   retryBatch(batch: Batch, when: number) { this.pendingMemory.retryBatch(batch, when); }
   propose(sessionId: number, item: Suggestion) { return this.pendingMemory.propose(sessionId, item); }
-  finishBatch(batch: Batch, suggestions: (Suggestion & { timestamps: number[] })[]) {
+  finishBatch(batch: Batch, suggestions: (Suggestion & { timestamps: number[]; sourceIds?:number[] })[]) {
     return this.pendingMemory.finishBatch(batch, suggestions);
   }
   candidates(sessionId: number) { return this.pendingMemory.candidates(sessionId); }

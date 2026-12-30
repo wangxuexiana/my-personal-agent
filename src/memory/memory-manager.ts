@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { constraints, fuse } from "./hybrid-retrieval.ts";
+import { baseName, category, detectScene, sceneOf, inScene } from "./preference-context.ts";
 import { asksAboutPast, bestMatches, memoryTier, rank, type MemoryStats } from "./retrieval.ts";
 import type { PreferenceStore } from "../storage/preference-store.ts";
 import { SkillLibrary } from "../storage/skill-library.ts";
@@ -8,7 +10,8 @@ import { initializeMemorySchema } from "../storage/memory-schema.ts";
 export const memoryKinds = ["profile", "preference", "semantic", "episodic"] as const;
 export type MemoryKind = typeof memoryKinds[number];
 export const labels = { profile: "共享画像", preference: "共享偏好", semantic: "项目事实", episodic: "项目经历" };
-export type Item = MemoryStats & { value: string; id?: number; updated_at?: number };
+export type Item = MemoryStats & { value: string; id?: number; updated_at?: number; expires_at?: number | null;
+  category?: string; applicable_context?: string; confirmed_at?: number; source_type?: string; confidence?: number };
 type SaveOptions = { importance?: number; mentions?: number; standing?: boolean;
   source?: string; reason?: string; quote?: string; action?: "MERGE" | "ROLLBACK" };
 type Change = {
@@ -131,6 +134,9 @@ export class MemoryManager {
       this.db.prepare(`INSERT INTO preferences(name,value,importance,mentions,refreshed_at,pinned) VALUES (?,?,?,?,?,?)
         ON CONFLICT(name) DO UPDATE SET ${update}, pinned=COALESCE(pinned,excluded.pinned)`)
         .run(name, value, importance, mentions, now, standing ? 1 : null);
+      const learned = options.source === "后台整合";
+      this.db.prepare(`UPDATE preferences SET category=?,applicable_context=?,source_type=?,confirmed_at=?,confidence=? WHERE name=?`)
+        .run(category(name),sceneOf(name),options.source ?? "手动保存", learned ? null : now,learned ? null : 1,name);
       return;
     }
     this.db.prepare(`INSERT INTO project_memories(project,kind,name,value,updated_at,importance,mentions,refreshed_at)
@@ -158,6 +164,29 @@ export class MemoryManager {
     });
   }
 
+  configurePreference(project: string, name: string, revision: number, previous: string, scene: string, expires: number | null, value: string) {
+    return this.atomic(() => {
+      const target = inScene(name, scene);
+      if (expires !== null && !Number.isSafeInteger(expires)) throw new Error("失效日期无效。");
+      const old=this.list(project,"preference").find(m=>m.name===name);
+      this.changeSaved(project, "preference", name, revision, previous, value);
+      if (target===name && (old?.expires_at??null)===expires) return;
+      if (target !== name) {
+        if (this.db.prepare("SELECT 1 FROM preferences WHERE name=?").get(target)) throw new Error("这个场景已有同名偏好，请先核对。");
+        this.db.prepare("DELETE FROM preference_vectors WHERE name=?").run(name);
+        this.db.prepare("UPDATE preferences SET name=?,applicable_context=?,category=? WHERE name=?")
+          .run(target, scene, category(target), name);
+        this.db.prepare("UPDATE memory_changes SET name=? WHERE kind='preference' AND name=?").run(target,name);
+        // 候选及原话属于各自的审核会话，改场景时保留。确认旧建议前仍需核对版本和原值。
+      }
+      const renewed=old?.expires_at!=null && old.expires_at<=Date.now() && (expires===null || expires>Date.now());
+      this.db.prepare("UPDATE preferences SET expires_at=?, archived=CASE WHEN ? THEN 0 ELSE archived END WHERE name=?")
+        .run(expires,renewed?1:0,target);
+      this.db.prepare(`INSERT INTO memory_changes(project,kind,name,before_value,after_value,action,source,reason,quote,created_at)
+        VALUES ('','preference',?,?,?,'OPTIONS','桌面手动修改','调整适用场景或有效期','',?)`).run(target,value,value,Date.now());
+    });
+  }
+
   // 后台分析只增加已有原话的证据，不覆盖内容、分数或用户的手动归档。
   reinforce(project: string, kind: MemoryKind, name: string, value: string, mentions: number) {
     const change = "SET mentions=mentions+?, refreshed_at=? WHERE name=? AND value=? AND archived=0";
@@ -177,7 +206,9 @@ export class MemoryManager {
     if (action === "importance") checkImportance(score!);
     const changes = {
       pin: "pinned=1,archived=0", unpin: "pinned=0,refreshed_at=?",
-      archive: "archived=1", restore: "archived=0,refreshed_at=?", importance: "importance=?",
+      archive: "archived=1", restore: "archived=0,refreshed_at=?" +
+        (kind==="preference" && item.expires_at!=null && item.expires_at<=Date.now() ? ",expires_at=NULL" : ""),
+      importance: "importance=?",
     };
     const params = action === "importance" ? [score!] : action === "restore" || action === "unpin" ? [Date.now()] : [];
     const target = kind === "preference" ? "preferences" : "project_memories";
@@ -201,28 +232,46 @@ export class MemoryManager {
   }
 
   // 先限定项目和层级，再做检索。只读操作不修改频次、日期或归档状态。
-  pool(project: string, includeArchive: boolean) {
+  pool(project: string, includeArchive: boolean, query?: string) {
     const profile = this.list(project, "profile");
     // 旧版本可能已把职业、称呼等存进偏好，优先使用用户新填的同名画像，旧记录保留。
-    const preferences = this.list(project, "preference").filter(p => !profile.some(field => field.name === p.name));
+    const scene = detectScene(query ?? "");
+    const preferences = this.list(project, "preference").filter(p => !profile.some(field => field.name === p.name)
+      && (query === undefined || !sceneOf(p.name) || sceneOf(p.name) === scene));
+    const overrides = new Set(preferences.filter(p => scene && sceneOf(p.name) === scene && memoryTier(p) !== "归档")
+      .map(p => baseName(p.name)));
     const pinned = [...profile], items: Item[] = [];
     for (const m of [...preferences, ...this.list(project, "semantic"), ...this.list(project, "episodic")]) {
+      if (m.kind === "preference" && overrides.has(m.name)) continue;
       const tier = memoryTier(m);
-      if (tier === "常驻") pinned.push(m);
+      if (tier === "常驻" || (tier === "活跃" && m.kind === "preference" && scene && sceneOf(m.name) === scene)) pinned.push(m);
       else if (includeArchive || tier === "活跃") items.push(m);
     }
     return { pinned, items };
   }
 
   async recall(project: string, query: string, signal?: AbortSignal, includeArchive = asksAboutPast(query)) {
-    const { pinned, items } = this.pool(project, includeArchive);
-    const hits = await this.search(project, items, query, signal);
+    const { pinned, items } = this.pool(project, includeArchive, query);
+    const hits = await this.hybrid(project, items, query, signal);
     return { pinned, hits };
+  }
+
+  async hybrid(project: string, items: Item[], query: string, signal?: AbortSignal, strict = false) {
+    signal?.throwIfAborted();
+    items = items.filter(constraints(query));
+    if (!items.length || !query) return [];
+    const matches = await this.rankItems(project, items, query, signal, { compare:true, limit:24 }).catch(error => {
+      signal?.throwIfAborted();
+      if (strict) throw error;
+      return [];
+    });
+    signal?.throwIfAborted();
+    return fuse(this.db, items, query, matches);
   }
 
   // 整合时也需要找常驻画像、归档经历。匹配旧内容只看语义，不让时间衰减改变比对对象。
   async related(project: string, kind: MemoryKind, name: string, value: string, signal: AbortSignal) {
-    const items = this.list(project, kind);
+    const items = this.list(project, kind).filter(m => kind !== "preference" || sceneOf(m.name) === sceneOf(name));
     const exact = items.find(m => m.name === name);
     if (exact) return [exact];
     const hits = await this.search(project, items, name + "：" + value, signal, true);
@@ -240,7 +289,7 @@ export class MemoryManager {
   }
 
   rankItems(project: string, items: Item[], query: string, signal?: AbortSignal,
-    options?: { compare?: boolean; minimum?: number }) {
+    options?: { compare?: boolean; minimum?: number; limit?: number }) {
     return rank(items, query,
       version => this.vectors.load(project, items, version),
       (item, version, vector) => this.vectors.save(project, item, version, vector),

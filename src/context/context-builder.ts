@@ -11,6 +11,7 @@ import { BudgetManager, type BudgetOptions, type BudgetReport } from "./budget-m
 
 type SessionContext = {
   mode: "chat" | "task";
+  localChat?: boolean;
   project: string;
   store: SessionManager;
   compactor?: Compactor;

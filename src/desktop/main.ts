@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { startGui } from "./server.ts";
 import { decideHeartbeat } from "../automation/heartbeat.ts";
 import { createFeishuIntegration } from "../integrations/feishu/index.ts";
+import { createGitlabIntegration } from "../integrations/gitlab/index.ts";
+import { feishuSources } from "../integrations/gitlab/briefing.ts";
 import { resumeAutomatic } from "../learning/worker-control.ts";
 
 const dir = dataDirectory();
@@ -32,7 +34,7 @@ async function main() {
   let gui;
   try {
     gui = await startGui(join(dir, "sessions.db"), port, {
-      integrations: [createFeishuIntegration()],
+      integrations: [createFeishuIntegration(),createGitlabIntegration(undefined,feishuSources())],
       heartbeat: { decide: ready ? decideHeartbeat : undefined },
       backgroundMemory: ready,
     });

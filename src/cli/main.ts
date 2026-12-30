@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { createRuntime } from "../app/runtime.ts";
 import { dataDirectory, defaultWorkspace } from "../paths.ts";
 import { createFeishuIntegration } from "../integrations/feishu/index.ts";
+import { createGitlabIntegration } from "../integrations/gitlab/index.ts";
+import { feishuSources } from "../integrations/gitlab/briefing.ts";
+import { registerGitlabCommands } from "./commands/gitlab.ts";
 import { createFeishuChannel } from "../notifications/feishu.ts";
 import { decideHeartbeat } from "../automation/heartbeat.ts";
 import { feishuHistory } from "../integrations/feishu/learning.ts";
@@ -29,7 +32,7 @@ const commands = createCommandRouter(() => runtime.busy);
 const confirmTool = createApprovals(commands);
 const runtime = createRuntime(join(dir, "sessions.db"), {
   workspace,
-  integrations: feishu ? [createFeishuIntegration()] : [],
+  integrations: [...(feishu ? [createFeishuIntegration()] : []),createGitlabIntegration(undefined,feishu?feishuSources():undefined)],
   notificationChannel: feishu ? createFeishuChannel() : undefined,
   heartbeat: { decide: process.env.DEEPSEEK_API_KEY?.trim() ? decideHeartbeat : undefined },
   confirmTool: process.stdin.isTTY ? confirmTool : undefined,
@@ -40,6 +43,7 @@ const learning = learningCommands(sessions, feishu, feishuHistory);
 resumeAutomatic(sessions);
 commands.on("/learn", ({ args }) => learning.command(runtime.current.id, args));
 registerFeishuCommands(commands, runtime, feishu);
+registerGitlabCommands(commands,runtime);
 registerAutomationCommands(commands, runtime, feishu);
 registerTaskCommands(commands, runtime);
 registerMemoryCommands(commands, runtime);

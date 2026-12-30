@@ -8,7 +8,7 @@ export class PreferenceStore {
   constructor(db: DatabaseSync) { this.db = db; }
 
   preferences() {
-    return this.db.prepare("SELECT name,value,pinned,importance,mentions,archived,refreshed_at FROM preferences ORDER BY name").all() as Preference[];
+    return this.db.prepare("SELECT name,value,pinned,importance,mentions,archived,refreshed_at,category,applicable_context,confidence,confirmed_at,source_type,expires_at FROM preferences ORDER BY name").all() as Preference[];
   }
 
   vectors(version: string) {

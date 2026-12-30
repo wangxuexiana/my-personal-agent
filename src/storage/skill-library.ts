@@ -45,11 +45,13 @@ export class SkillLibrary {
     return text;
   }
 
-  save(project: string, name: string, markdown: string) {
+  save(project: string, name: string, markdown: string, createOnly = false) {
     const path = this.path(project, name);
+    if (createOnly && (this.root ? existsSync(path) : this.temporary.has(path)))
+      throw new Error("已有同名项目技能，原文件已保留。");
     if (!this.root) return void this.temporary.set(path, markdown);
     mkdirSync(this.directory(project), { recursive: true });
-    writeFileSync(path, markdown, "utf8");
+    writeFileSync(path, markdown, { encoding:"utf8", flag:createOnly ? "wx" : "w" });
   }
 
   forget(project: string, name: string) {

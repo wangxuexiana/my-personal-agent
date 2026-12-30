@@ -2,6 +2,9 @@ import type { SessionManager, Suggestion } from "../storage/session-manager.ts";
 import { analyze, judgeRelation, learnable, planMemories } from "../memory/memory-worker.ts";
 import { day, digest } from "./identity.ts";
 import type { Evidence } from "../storage/learning-store.ts";
+import { splitLearning, type Lesson } from "../memory/experience.ts";
+import type { Topic } from "../memory/daily-memory.ts";
+import { containsCredentials } from "../memory/credentials.ts";
 
 export type LearningEvent = {
   id: string; timestamp: number; actor: "self" | "other" | "system" | "unknown";
@@ -31,7 +34,7 @@ export function checkEvent(e: LearningEvent) {
 // 每页网络和模型调用完成后，才在同一个事务里保存候选、去重凭据和下一页位置。
 export async function learn(sessions: SessionManager, sessionId: number, source: LearningSource,
   signal: AbortSignal, options: { extract?: typeof analyze; judge?: typeof judgeRelation; maxPages?: number;
-    allowText?: (text:string)=>boolean; check?: () => void } = {}) {
+    allowText?: (text:string)=>boolean; check?: () => void; lessons?:boolean } = {}) {
   const project = sessions.projectOf(sessionId);
   const scope = digest("learning", project, source.name, source.account, source.scope);
   const store = sessions.learning;
@@ -55,10 +58,22 @@ export async function learn(sessions: SessionManager, sessionId: number, source:
       fresh.set(e.id, e);
     }
     const events = [...fresh.values()];
-    const rows = events.flatMap(e => e.type === "message" && learnable(e.content) && (options.allowText?.(e.content) ?? true)
-      ? [{ text: e.content.slice(0, 4000), createdAt:e.timestamp }] : []);
+    const rows = events.flatMap(e => e.type === "message" && (options.allowText?.(e.content) ?? true) && learnable(e.content)
+      ? [{ id:source.name==="agent" ? Number(e.id) : undefined, text:e.content.slice(0,4000), createdAt:e.timestamp }] : []);
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
-    const plans = await planMemories(sessions, project, rows, timeout, options.extract, options.judge);
+    const lessons:Lesson[] = [];
+    if (options.lessons) for (const event of events) {
+      if (event.type!=="message") continue;
+      const quote=event.content.trim();
+      const rule=quote.match(/^(?:以后|今后|从现在起)(.{2,28}?)(?:之前|前|时|的时候)[，, ]*(先.{3,180})[。！]?$/);
+      if (rule && !containsCredentials(quote) && !/记住|(?:别|不要|不许|禁止|不用|请勿|不想).{0,6}(?:记|存)|举例|假设|如果|[？?]/.test(quote) && (options.allowText?.(quote)??true)) {
+        lessons.push({title:rule[1]+"的处理方法",scenario:rule[1],problem:"用户明确指定了处理顺序",solution:rule[2],quote});
+      }
+    }
+    const daily:Topic[] = [];
+    const extract = options.lessons && options.extract ? async (texts:string[], signal:AbortSignal) =>
+      splitLearning(await options.extract!(texts,signal),texts,lessons,daily) : options.extract;
+    const plans = await planMemories(sessions, project, rows, timeout, extract, options.judge);
     timeout.throwIfAborted();
     sessions.sync.commit(scope, saved?.revision ?? 0, { cursor:page.cursor }, () => {
       options.check?.();
@@ -66,8 +81,14 @@ export async function learn(sessions: SessionManager, sessionId: number, source:
         throw new Error("已有其他学习任务处理这批记录，请重新运行。");
       }
       const topics = new Set<string>();
+      for (const lesson of lessons) {
+        stats.candidates += sessions.experiences.propose(project,source.name,lesson);
+      }
       for (const e of events) {
-        if (source.name === "agent") store.recordChat(project, Number(e.id), e.timestamp);
+        if (source.name === "agent") {
+          const canReview=store.recordChat(project, Number(e.id), e.timestamp, plans);
+          if (canReview && e.type==="message" && daily.length) sessions.daily.attach(Number(e.id),e.content,daily);
+        }
         else {
           const topic = e.type === "message" ? undefined : e.topic.trim();
           if (topic) topics.add(topic);

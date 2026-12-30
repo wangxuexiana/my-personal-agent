@@ -1,20 +1,22 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { embed, localServer } from "./embedding-client.ts";
 import type { MemoryKind } from "./memory-manager.ts";
+import { baseName } from "./preference-context.ts";
 
 // 这两个数是当前 BGE-M3 样例的起点，和模型、语料有关。
-const MIN_SCORE = 0.50;
-const TOP_K = 3;
+export const MIN_SCORE = 0.50;
+export const TOP_K = 3;
 const DAY = 86_400_000;
 const halfLife = { preference: 180, episodic: 30 };
 export type MemoryStats = {
   kind: MemoryKind; name: string; pinned?: number | null; archived?: number;
   importance?: number; mentions?: number; refreshed_at?: number;
+  expires_at?: number | null;
 };
 
 export function isPinned(p: { name: string; pinned?: number | null }) {
   if (p.pinned != null) return p.pinned === 1;
-  return /^(姓名|名字|称呼|昵称|母语|回答语言|回复语言|沟通语言|语言偏好|回答风格|回复风格|回答偏好|回复偏好|讲解风格|讲解方式|讲解偏好|沟通偏好|技术背景|职业)$/.test(p.name);
+  return /^(姓名|名字|称呼|昵称|母语|回答语言|回复语言|沟通语言|语言偏好|回答风格|回复风格|回答偏好|回复偏好|讲解风格|讲解方式|讲解偏好|沟通偏好|技术背景|职业)$/.test(baseName(p.name));
 }
 
 // 按保存的时间推算当前层级，无需定时扫描，也不会删除原文。
@@ -25,8 +27,9 @@ export function freshness(m: MemoryStats, now: number) {
 }
 
 export function memoryTier(m: MemoryStats, now = Date.now()) {
-  if (m.kind === "profile" || (m.kind === "preference" ? isPinned(m) : m.pinned === 1)) return "常驻";
+  if (m.expires_at != null && m.expires_at <= now) return "归档";
   if (m.archived) return "归档";
+  if (m.kind === "profile" || (m.kind === "preference" ? isPinned(m) : m.pinned === 1)) return "常驻";
   // 重要性不超过 5 分、只确认过一两次，且经过两个半衰期，才自动归档。
   if ((m.importance ?? 5) <= 5 && (m.mentions ?? 1) < 3 && freshness(m, now) <= 0.25) return "归档";
   return "活跃";
@@ -69,7 +72,7 @@ export function retrievalQuery(history: readonly AgentMessage[]) {
     if (text.trim()) questions.push(text.trim());
   }
   const [current = "", previous] = questions;
-  if (previous && followsPrevious(current)) {
+  if (previous && (followsPrevious(current) || /^(?:端口|地址|版本|路径|编号|时间)(?:号)?(?:是多少|呢|在哪|是什么)[？?]?$/.test(current))) {
     return previous.slice(-240) + "\n" + current.slice(0, 500);
   }
   return current.slice(0, 700);
@@ -88,7 +91,7 @@ export function cosine(a: Float32Array, b: Float32Array) {
 export async function rank<T extends MemoryStats & { value: string }>(items: T[], query: string,
   load: (version: string) => Map<T, Float32Array>,
   save: (item: T, version: string, vector: Float32Array) => void, signal?: AbortSignal,
-  { compare = false, minimum = MIN_SCORE } = {}) {
+  { compare = false, minimum = MIN_SCORE, limit = TOP_K } = {}) {
   if (!query || !items.length) return [];
   const server = await localServer();
   signal?.throwIfAborted();
@@ -105,6 +108,6 @@ export async function rank<T extends MemoryStats & { value: string }>(items: T[]
   }
   const [question] = await embed(server, [query], signal);
   if (compare) return items.map(item => scored(item, cosine(question, cache.get(item)!), Date.now()))
-    .filter(h => h.relevance >= minimum).sort((a,b) => b.relevance - a.relevance).slice(0, TOP_K);
+    .filter(h => h.relevance >= minimum).sort((a,b) => b.relevance - a.relevance).slice(0, limit);
   return bestMatches(items, item => cosine(question, cache.get(item)!), Date.now(), minimum);
 }

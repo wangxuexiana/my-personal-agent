@@ -1,0 +1,272 @@
+{
+  "memories": [
+    {
+      "id": "G1",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "会议纪要负责人",
+      "value": "周例会的会议纪要由小林整理。"
+    },
+    {
+      "id": "G2",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "技术评审负责人",
+      "value": "技术评审由小周负责。"
+    },
+    {
+      "id": "G3",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "开题报告截止日期",
+      "value": "开题报告最晚要在 4 月 19 日提交。"
+    },
+    {
+      "id": "G4",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "演示文稿截止日期",
+      "value": "产品演示文稿在 4 月 26 日提交。"
+    },
+    {
+      "id": "G5",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "缓存中间件",
+      "value": "用 Redis 缓存商品信息。"
+    },
+    {
+      "id": "G6",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "文档索引",
+      "value": "项目文档使用 SQLite FTS5 做全文检索。"
+    },
+    {
+      "id": "G7",
+      "project": "协作",
+      "kind": "semantic",
+      "name": "办公地点",
+      "value": "研发办公室在上海徐汇区。"
+    }
+  ],
+  "queries": [
+    {
+      "id": "GQ1",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "会议纪要负责人是谁？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G1"
+      ],
+      "forbiddenMemoryIds": [
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ2",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "技术评审由谁来负责？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G2"
+      ],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ3",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "开题报告的截止日期是哪天？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G3"
+      ],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G4",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ4",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "演示文稿哪天交？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G4"
+      ],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ5",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "商品的数据缓存在什么地方？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G5"
+      ],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ6",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "文档全文检索使用什么技术？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G6"
+      ],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ7",
+      "category": "topic",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "研发办公室在哪里？"
+        }
+      ],
+      "expectedMemoryIds": [
+        "G7"
+      ],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6"
+      ]
+    },
+    {
+      "id": "GQ8",
+      "category": "no_match",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "下周的气温会怎样？"
+        }
+      ],
+      "expectedMemoryIds": [],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ9",
+      "category": "no_match",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "公司的报销流程是什么？"
+        }
+      ],
+      "expectedMemoryIds": [],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    },
+    {
+      "id": "GQ10",
+      "category": "no_match",
+      "project": "协作",
+      "history": [
+        {
+          "role": "user",
+          "content": "财务审核负责人是谁？"
+        }
+      ],
+      "expectedMemoryIds": [],
+      "forbiddenMemoryIds": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5",
+        "G6",
+        "G7"
+      ]
+    }
+  ]
+}

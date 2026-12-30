@@ -47,6 +47,7 @@ function render(list: PromptList, selected: number[]) {
 }
 
 export class BudgetManager {
+  selectedMemory: string[] = [];
   private options: BudgetOptions;
   last?: BudgetReport;
 
@@ -141,6 +142,7 @@ export class BudgetManager {
     const messages = [{ ...system, content }, ...history.slice(first)];
     const input = estimateRequest(messages);
     if (input + reply > total) throw new Error("[上下文预算] 最终请求超限，已停止发送。");
+    this.selectedMemory = blocks.memory.selected.map(i=>memory.items[i]);
     this.last = { total, reply, input, required, groups: ordered.map(b => ({
       name: b.name, requested: b.requested, used: b.used, omitted: b.items.length - b.selected.length,
     })) };

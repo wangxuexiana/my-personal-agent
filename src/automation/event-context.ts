@@ -1,6 +1,6 @@
 import { embed, localServer } from "../memory/embedding-client.ts";
 import type { Notice } from "../storage/heartbeat-store.ts";
-import { bestMatches, cosine, memoryTier } from "../memory/retrieval.ts";
+import { bestMatches, cosine } from "../memory/retrieval.ts";
 import type { SessionManager } from "../storage/session-manager.ts";
 import type { Todo } from "../storage/task-store.ts";
 
@@ -39,9 +39,8 @@ export async function calendarContext(sessions: SessionManager, item: Notice,
   if (!query || query === "无标题日程") return;
   const { memory, heartbeat } = sessions;
   // 常驻记忆也必须命中。标题里的“以前”等字样不能打开归档或共享画像。
-  const items = (["semantic", "episodic", "preference"] as const)
-    .flatMap(kind => memory.list(item.project, kind))
-    .filter(m => !m.archived && memoryTier(m) !== "归档");
+  const candidates = memory.pool(item.project, false, query);
+  const items = [...candidates.items, ...candidates.pinned].filter(m => m.kind !== "profile");
   // 本地服务一次最多接收 16 条，会议标题占一条。
   const todos = heartbeat.openTodos(item.session_id, 15);
   if (!items.length && !todos.length) return;

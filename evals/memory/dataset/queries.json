@@ -1,0 +1,86 @@
+[
+  {
+    "id": "Q01",
+    "category": "direct",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "订单服务测试环境端口是多少？" }
+    ],
+    "expectedMemoryIds": ["M01"],
+    "forbiddenMemoryIds": ["M02", "M03", "M06"]
+  },
+  {
+    "id": "Q02",
+    "category": "paraphrase",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "在测试服调订单接口，端口号填多少？" }
+    ],
+    "expectedMemoryIds": ["M01"],
+    "forbiddenMemoryIds": ["M02", "M03", "M06"]
+  },
+  {
+    "id": "Q03",
+    "category": "project_isolation",
+    "project": "教育系统",
+    "history": [
+      { "role": "user", "content": "订单服务测试环境端口是多少？" }
+    ],
+    "expectedMemoryIds": ["M06"],
+    "forbiddenMemoryIds": ["M01", "M02", "M03"]
+  },
+  {
+    "id": "Q04",
+    "category": "multi_memory",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "订单服务的端口是多少？" }
+    ],
+    "expectedMemoryIds": ["M01", "M03"],
+    "forbiddenMemoryIds": ["M02", "M06"]
+  },
+  {
+    "id": "Q05",
+    "category": "follow_up",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "订单服务的测试环境部署在哪台机器？" },
+      { "role": "assistant", "content": "我还不知道具体的机器地址。" },
+      { "role": "user", "content": "那它的端口是多少？" }
+    ],
+    "expectedMemoryIds": ["M01"],
+    "forbiddenMemoryIds": ["M02", "M03", "M06"]
+  },
+  {
+    "id": "Q06",
+    "category": "follow_up",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "订单服务的测试环境部署在哪台机器？" },
+      { "role": "assistant", "content": "我还不知道具体的机器地址。" },
+      { "role": "user", "content": "端口是多少？" }
+    ],
+    "expectedMemoryIds": ["M01"],
+    "forbiddenMemoryIds": ["M02", "M03", "M06"]
+  },
+  {
+    "id": "Q07",
+    "category": "no_match",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "库存服务测试环境端口是多少？" }
+    ],
+    "expectedMemoryIds": [],
+    "forbiddenMemoryIds": ["M01", "M02", "M03", "M06"]
+  },
+  {
+    "id": "Q08",
+    "category": "disambiguation",
+    "project": "商城系统",
+    "history": [
+      { "role": "user", "content": "测试环境里，我只想查支付服务的端口，不查订单服务。" }
+    ],
+    "expectedMemoryIds": ["M02"],
+    "forbiddenMemoryIds": ["M01", "M03", "M06"]
+  }
+]

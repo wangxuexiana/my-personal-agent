@@ -4,11 +4,14 @@ import { labels, memoryKinds, scopedKind } from "../memory/memory-manager.ts";
 import { combine, explicitChange, interestOnly } from "../memory/memory-consolidation.ts";
 import type { SessionManager } from "../storage/session-manager.ts";
 import type { LocalWrite } from "../storage/task-store.ts";
+import { preferenceKey, scenes, temporaryPreference } from "../memory/preference-context.ts";
+import { containsCredentials } from "../memory/credentials.ts";
 
 const parameters = obj({
+  scene: opt(oneOf(scenes, { description:"仅在偏好明确限定适用场景时填写。通用偏好省略。" })),
   importance: opt(int({ minimum: 1, maximum: 10, description: "初始重要性 1 到 10，普通内容 5，关键约束 8 到 10。" })),
   kind: opt(oneOf(memoryKinds, { description: "profile 个人资料、preference 通用偏好、semantic 本项目事实、episodic 本项目过去发生的事。" })),
-  name: str({ description: "简短名称，不含空格。更新用原名，不同经历用不同名称。" }),
+  name: str({ description: "简短名称，不含空格。更新用原名，不同经历用不同名称。回答详略和形式统一用回答风格，场景单独填 scene。" }),
   value: str({ description: "从本次用户原话中连续摘取的个人信息或偏好，不改写，不包含“请记住”等引导词。" }),
 });
 
@@ -20,17 +23,22 @@ export function createSaveMemoryTool(store: SessionManager, getMessages: () => A
     description: "仅按本人明确要求保存一项长期记忆，必须选择合适的 kind。项目内容只用 semantic 或 episodic。不要保存猜测、引用、临时要求、密码或密钥。",
     parameters, executionMode: "sequential",
     async execute(callId, args) {
-      const name = args.name.trim();
+      const rawName = args.name.trim();
       const value = args.value.trim();
       const user = getMessages().findLast(message => message.role === "user");
       const text = !user ? "" : typeof user.content === "string" ? user.content
         : user.content.filter(part => part.type === "text").map(part => part.text).join("");
 
       // 模型可能误调工具。再用用户原话做一次简单检查，不读取工具输出作为授权。
-      if (!name || /\s/.test(name) || !value || !text.includes(value)) {
+      if (containsCredentials(text) || containsCredentials(rawName) || containsCredentials(value)) {
+        throw new Error("不能保存密码、验证码或密钥等凭据，请勿在聊天中提供。");
+      }
+      if (!rawName || /\s/.test(rawName) || !value || !text.includes(value)) {
         throw new Error("名称不能为空或包含空格，内容必须直接摘自本次用户原话。");
       }
       const kind = scopedKind(args.kind ?? "preference", text);
+      if (kind==="preference" && temporaryPreference(text,value)) throw new Error("仅本次生效的要求不保存为长期偏好。");
+      const name = kind === "preference" ? preferenceKey(rawName,text,args.scene) : rawName;
       if (kind === "profile" && interestOnly(name, text)) throw new Error("兴趣或打算不能用来认定职业变化，职业未修改。");
       return write(callId, "save_memory", { ...args, kind }, () => {
         const old = store.memory.list(project, kind).find(m => m.name === name);

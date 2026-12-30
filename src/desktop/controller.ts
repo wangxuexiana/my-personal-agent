@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createRuntime } from "../app/runtime.ts";
 import { userText } from "../context/message-text.ts";
-import { changeMemory, configureLearning, learningView, memoryView, checkLearningModel } from "./memory.ts";
+import { changeMemory, configureLearning, learningView, memoryView, checkLearningModel, memoryOperation } from "./memory.ts";
 import { describeSchedule } from "../tasks/schedules.ts";
 import { automatic, workerRunning } from "../learning/worker-control.ts";
 import { reviewLabels, type Confirmation } from "../agent/tool-policy.ts";
@@ -57,8 +57,10 @@ export function createDesktopController(database: string, workspace: string, opt
       reviewMode: runtime.reviewMode, reviewLabels,
       configured: catalog?.active.ready ?? !!options.connection,
       model: agent.state.model.id, feishu: !!options.integrations?.some(i => i.name === "feishu"),
+      gitlab:runtime.gitlab?.binding(),
       messages: sessions.getMessages(id).map(visible).filter(Boolean), approval: pending ?? null,
-      candidates: sessions.projectCandidates(project).length,
+      candidates: sessions.projectCandidates(project).length + sessions.experiences.list(project).filter(e=>e.status==="pending").length,
+      unread: sessions.personal.unread(project),
       learning: config?.enabled ? (workerRunning(config) ? "运行中" : "等待启动") :
         options.backgroundMemory && !config?.managed ? "旧版本机学习中" : "已关闭",
       lastLearn: config?.last, learnOK: config?.ok,
@@ -92,7 +94,9 @@ export function createDesktopController(database: string, workspace: string, opt
   follow();
   const unsubscribe = runtime.subscribe(message => {
     if (message.type === "heartbeat" || message.type === "schedule_result") {
-      emit({ notice: message.text });
+      if (message.type === "heartbeat") refresh();
+      emit({notice:message.type==="heartbeat" && message.text.startsWith("项目工作简报 · ") ?
+        "项目工作简报已更新，请在「任务与日程」里查看。" : message.text});
       return;
     }
     if (message.sessionId !== runtime.current.id || message.type !== "agent") return;
@@ -120,6 +124,15 @@ export function createDesktopController(database: string, workspace: string, opt
       throw new Error("请等待回复结束，或先停止生成。");
     }
     switch (input.action) {
+      case "gitlab.bind": case "gitlab.off": case "gitlab.check": case "gitlab.brief": {
+        if(!runtime.gitlab || typeof input.revision!=="number") throw new Error("请重新打开 GitLab 设置。");
+        if(input.action==="gitlab.check"||input.action==="gitlab.brief") {
+          return {result:await runtime.gitlab.query(input.action==="gitlab.check"?"check":"brief",input.revision)};
+        }
+        const result=runtime.gitlab.configure(input.revision,input.action==="gitlab.off"?null:input);
+        refresh();
+        return result;
+      }
       case "tools.review":
         if (input.from !== runtime.reviewMode) throw new Error("审查模式已改变，请重新选择。");
         runtime.setReviewMode(input.mode, input.acknowledged === true);
@@ -175,7 +188,11 @@ export function createDesktopController(database: string, workspace: string, opt
         pending.resolve(input.allow === true);
         return;
       case "memory":
-        return { ...memoryView(sessions,project), learning:learningView(sessions,!!options.backgroundMemory) };
+        return { ...memoryView(sessions,project), learning:learningView(sessions,!!options.backgroundMemory),
+          sent:runtime.current.agent.sentMemory.map(line=>JSON.parse(line)) };
+      case "memory.day": case "memory.experience": case "memory.organize": case "memory.manage":
+        memoryOperation(sessions,project,input);
+        break;
       case "memory.edit": case "memory.delete":
         changeMemory(sessions,project,input);
         break;
@@ -190,9 +207,23 @@ export function createDesktopController(database: string, workspace: string, opt
         sessions.review(item.session_id, item.id, input.accept);
         break;
       }
+      case "personal.settings":
+        sessions.personal.configure(project, { enabled: input.enabled as boolean, morning: input.morning as string,
+          evening: input.evening as string, limit: input.limit as number });
+        runtime.checkPersonal();
+        break;
+      case "personal.read":
+        if (!Number.isSafeInteger(input.through)) throw new Error("请重新打开任务与日程。");
+        sessions.personal.markRead(project, Number(input.through));
+        break;
+      case "personal.change":
+        sessions.personal.change(project, Number(input.item), String(input.operation), Date.now(), text);
+        runtime.checkPersonal();
+        break;
       case "tasks": {
         const latest = sessions.tasks.latestId(id);
-        return { plans: sessions.schedules.list().filter(s => s.project === project).map(describeSchedule),
+        return { personal: sessions.personal.view(project), heartbeat: !!sessions.heartbeat.settings().enabled,
+          plans: sessions.schedules.list().filter(s => s.project === project).map(describeSchedule),
           todos: latest ? sessions.tasks.getTodos(latest) : [] };
       }
       default: throw new Error("无法识别此操作。");

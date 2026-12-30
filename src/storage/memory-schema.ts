@@ -1,6 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
 export function initializeMemorySchema(db: DatabaseSync) {
+  const existing = new Set(db.prepare("PRAGMA table_info(preferences)").all().map(c => c.name));
+  for (const [field, spec] of Object.entries({
+    category: "TEXT DEFAULT '通用'", applicable_context: "TEXT DEFAULT ''", confidence: "REAL",
+    confirmed_at: "INTEGER", source_type: "TEXT DEFAULT '旧版'", expires_at: "INTEGER",
+  })) {
+    if (!existing.has(field)) db.exec(`ALTER TABLE preferences ADD COLUMN ${field} ${spec}`);
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS user_profile (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS memory_changes (

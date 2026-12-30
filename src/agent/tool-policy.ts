@@ -26,6 +26,9 @@ export function needsConfirmation(mode: ReviewMode, name: string, args: Record<s
 
 // 在这里配置每个工具。未列出的新工具默认禁止。
 export const toolPolicies: Record<string, Policy> = {
+  search_project_history: "allow",
+  gitlab_commits:"confirm", gitlab_merge_requests:"confirm", gitlab_issues:"confirm",
+  gitlab_mr_comments:"confirm", gitlab_work_brief:"confirm",
   list_workspace: "confirm", read_file: "confirm", write_file: "confirm", edit_file: "confirm", run_command: "confirm",
   web_search: "confirm", web_fetch: "confirm", browser_run: "confirm",
   read_document: "confirm", create_document: "confirm", mcp_list_tools: "confirm", mcp_call_tool: "confirm",
@@ -84,13 +87,24 @@ export function createToolGuard(task: Task, recovering: boolean, store: SessionM
     const name = ctx.toolCall.name;
     if (task.source === "feishu" && !feishuTools.has(name)) return block("飞书私聊未开放此工具。");
     const args = ctx.args as Record<string, unknown>;
-    const policy = options.policies?.[name] ?? toolPolicies[name];
+    let policy = options.policies?.[name] ?? toolPolicies[name];
     if (!policy || policy === "deny") return block("工具策略禁止本次操作。");
     const prior = await previous?.(ctx, signal);
     if (prior?.block) return prior;
     const user = ctx.context.messages.findLast(m => m.role === "user");
     const text = !user ? "" : typeof user.content === "string" ? user.content
       : user.content.filter(p => p.type === "text").map(p => p.text).join("");
+    const tool = ctx.context.tools?.find(t => t.name === name);
+    const reads: string[] = tool && "reads" in tool && typeof tool.reads === "function" ? tool.reads(args) : [];
+    if (reads.some(key => options.policies?.[key] === "deny" || refused.has(key))) {
+      return block("简报涉及已禁止或本轮已拒绝的查询。");
+    }
+    if ((name.startsWith("feishu_") || reads.some(key => key.startsWith("feishu_"))) &&
+        /(?:不(?:要|用|必|许)?|别|禁止|无需|请勿)\s*(?:再|去)?(?:查(?:询)?|看|读取|访问|搜(?:索)?|用|结合|包含)?\s*飞书|只(?:查(?:询)?|看|读取|用)\s*gitlab(?!\s*(?:和|与|、|及))/i.test(text)) {
+      return block("用户限制了飞书访问范围，本次未读取。");
+    }
+    const confirmRead = reads.some(key => options.policies?.[key] === "confirm");
+    if (confirmRead && policy === "allow") policy = "confirm";
     // 复用时也按照最终写入的记忆类型匹配，不能把共享记忆的执行结果套给项目记忆。
     const effective = name === "save_memory"
       ? { ...args, kind: scopedKind((args.kind ?? "preference") as MemoryKind, text) } : args;
@@ -109,7 +123,7 @@ export function createToolGuard(task: Task, recovering: boolean, store: SessionM
       ? store.schedules.get(Number(args.id)) : undefined;
     if (target && target.project !== store.projectOf(task.session_id)) return block("当前项目没有这条定时任务。");
     // 显式策略、恢复限制、来源和项目检查优先于前台审查模式。
-    if (!options.policies?.[name] && !needsConfirmation(mode, name, args)) return;
+    if (!confirmRead && !options.policies?.[name] && !needsConfirmation(mode, name, args)) return;
     if (!options.confirmTool) return block("当前无法确认，未执行。");
     const approved = await options.confirmTool({ taskId: task.id, tool: name, args: { ...args },
       current: target && describeSchedule(target) }, signal);

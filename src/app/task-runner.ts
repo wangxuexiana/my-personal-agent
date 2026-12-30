@@ -14,6 +14,7 @@ export function createTaskRunner(sessions: SessionManager, options: PolicyOption
   async function execute(task: Task, claimed: Claim, chat?: Session, signal?: AbortSignal, quote?: string) {
     let session: Session | undefined;
     let reply = "";
+    let local = false;
     const cancel = () => session?.agent.abort();
     try {
       signal?.throwIfAborted();
@@ -22,6 +23,15 @@ export function createTaskRunner(sessions: SessionManager, options: PolicyOption
       if (!chat) background.set(session.id, session);
       session.taskId = task.id;
       const { agent } = session;
+      if (chat && task.source === "chat" && !claimed.resume) {
+        const messages = sessions.personalTurn(session.id, task.id, task.prompt);
+        if (messages) {
+          local = true;
+          agent.state.messages = [...agent.state.messages, ...messages];
+          for (const message of messages) emit({ type: "agent", sessionId: session.id, event: { type: "message_end", message } });
+          return;
+        }
+      }
       // 每次执行单独检查权限，确认和拒绝都不能沿用到下一个任务。
       const previous = agent.beforeToolCall;
       agent.beforeToolCall = createToolGuard(task, !!claimed.resume, sessions, options, previous,
@@ -61,7 +71,7 @@ export function createTaskRunner(sessions: SessionManager, options: PolicyOption
         session.taskId = undefined;
         if (background.delete(session.id)) session.detach();
       }
-      if (task.source !== "feishu") track(task.id);
+      if (!local && task.source !== "feishu") track(task.id);
     }
     const { plan } = claimed;
     if (plan) {
